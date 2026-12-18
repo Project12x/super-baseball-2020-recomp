@@ -7,7 +7,7 @@
     {
       "id": "game",
       "role": "game",
-      "label": "Your disc image of 2020 Super Baseball (Neo Geo CD, Japan): a .chd, or the .cue with its .bin files beside it",
+      "label": "Your disc image of 2020 Super Baseball (Neo Geo CD, Japan): a .chd, or the .cue with its track files beside it",
       "help": "Made from your own disc. The game is built from it on your PC, and plays its music from it.",
       "formats": [
         { "type": "file", "extensions": ["chd"] },

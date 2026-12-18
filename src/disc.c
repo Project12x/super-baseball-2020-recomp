@@ -8,11 +8,14 @@
  *     pregap is stored only when its type starts with 'V'. Audio is
  *     big-endian.
  *   - CUE/BIN: one or more BIN files; INDEX 01 is where a track's audio
- *     starts. Audio is little-endian (MOTOROLA files: big-endian).
+ *     starts. Audio is little-endian (MOTOROLA files: big-endian). A FILE
+ *     may be a sound file instead (WAV, FLAC, MP3, Ogg Vorbis: disc_audio.c),
+ *     read as the frames it decodes to.
  *   - ISO: 2048-byte sectors of the data track only.
  * Files come from the data track's ISO9660 root directory.
  */
 #include "disc.h"
+#include "disc_audio.h"
 #include <libchdr/chd.h>
 #include <libchdr/cdrom.h>
 #include <ctype.h>
@@ -38,6 +41,8 @@ typedef struct {
     uint32_t  hunk_bytes, hunk_frames, cached_hunk;
     uint8_t  *hunk;
     FILE     *files[MAX_TRACKS];
+    audio_file_t *sound[MAX_TRACKS];    /* CUE: the FILE is a sound file, decoded */
+    char      mute[MAX_TRACKS];         /* CUE: a sound file that can't be decoded */
     int       nfiles;
     track_t   t[MAX_TRACKS];
     int       data_track;
@@ -56,8 +61,10 @@ static int read_frame(disc_t *d, const track_t *t, uint32_t frame, uint8_t *out,
         memcpy(out, d->hunk + (size_t)(f % d->hunk_frames) * CD_FRAME_SIZE + at, (size_t)bytes);
         return 0;
     }
-    FILE *fp = d->files[t->file];
     long long pos = t->offset + (long long)frame * t->sector + (t->sector == 2048 ? 0 : at);
+    if (t->audio && d->sound[t->file])          /* decoded: 4 bytes a stereo sample pair */
+        return audio_file_read(d->sound[t->file], (uint64_t)pos / 4, out, (uint32_t)bytes / 4);
+    FILE *fp = d->files[t->file];
 #ifdef _WIN32
     if (_fseeki64(fp, pos, SEEK_SET)) return -1;
 #else
@@ -90,6 +97,10 @@ static int read_audio(void *user, int track, uint32_t frame, int16_t *out) {
 static int data_sector(disc_t *d, uint32_t lba, uint8_t *out) {
     const track_t *t = &d->t[d->data_track];
     return read_frame(d, t, lba, out, 2048, t->data_at);
+}
+
+int disc_data_sector(const ng_cd_disc_t *disc, uint32_t lba, uint8_t *out) {
+    return data_sector((disc_t *)disc->user, lba, out);
 }
 
 static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -132,7 +143,10 @@ static uint8_t *read_file(void *user, const char *name, size_t *size) {
 static void disc_close(void *user) {
     disc_t *d = (disc_t *)user;
     if (d->chd) chd_close(d->chd);
-    for (int i = 0; i < d->nfiles; i++) fclose(d->files[i]);
+    for (int i = 0; i < d->nfiles; i++) {
+        audio_file_close(d->sound[i]);
+        fclose(d->files[i]);
+    }
     free(d->hunk);
     free(d);
 }
@@ -217,11 +231,22 @@ static int open_cue(disc_t *d, const char *path) {
             char *q1 = strchr(p, '"'), *q2 = q1 ? strchr(q1 + 1, '"') : NULL;
             if (!q1 || !q2 || d->nfiles >= MAX_TRACKS) { rc = -1; break; }
             *q2 = 0;
-            swap = strstr(q2 + 1, "MOTOROLA") != NULL;
+            char ftype[32] = "";
+            sscanf(q2 + 1, "%31s", ftype);
+            for (char *c = ftype; *c; c++) *c = (char)toupper((unsigned char)*c);
+            swap = !strcmp(ftype, "MOTOROLA");
             char full[2300];
             snprintf(full, sizeof(full), "%s%s", dir, q1 + 1);
             FILE *f = fopen(full, "rb");
             if (!f) { fprintf(stderr, "error: cannot open %s\n", full); rc = -1; break; }
+            int is_sound = 0;
+            char why[160], note[160];
+            audio_file_t *a = audio_file_open(f, ftype, q1 + 1, &is_sound, why, sizeof(why), note, sizeof(note));
+            if (is_sound && !a) fprintf(stderr, "[disc] %s is %s: its track plays no music\n", q1 + 1, why);
+            if (note[0]) fprintf(stderr, "[disc] %s: %s\n", q1 + 1, note);
+            d->sound[d->nfiles] = a;
+            d->mute[d->nfiles] = (char)(is_sound && !a);
+            if (a) swap = 0;
             d->files[d->nfiles++] = f;
         } else if (!strncmp(p, "TRACK", 5)) {
             char type[32] = "";
@@ -255,7 +280,9 @@ static int open_cue(disc_t *d, const char *path) {
             int nt = order[k + 1];
             end = (long long)(idx00[nt] >= 0 ? idx00[nt] : idx01[nt]) * t->sector;
         } else {
-            end = file_size(d->files[t->file]);
+            end = !t->audio ? file_size(d->files[t->file])
+                : d->sound[t->file] ? (long long)audio_file_frames(d->sound[t->file]) * 4
+                : d->mute[t->file] ? 0 : file_size(d->files[t->file]);
         }
         t->offset = (long long)start * t->sector;
         t->frames = end > t->offset ? (uint32_t)((end - t->offset) / t->sector) : 0;
@@ -283,9 +310,35 @@ int disc_open(const char *path, ng_cd_disc_t *out) {
     int rc = !strcmp(e, "chd") ? open_chd(d, path) : !strcmp(e, "cue") ? open_cue(d, path) : open_iso(d, path);
     if (!rc && !d->data_track) { fprintf(stderr, "error: %s has no data track\n", path); rc = -1; }
     if (rc) { disc_close(d); return -1; }
-    int naudio = 0;
-    for (int i = 1; i < MAX_TRACKS; i++) naudio += d->t[i].present && d->t[i].audio;
+    int naudio = 0, nsound = 0, nmute = 0;
+    char kinds[48] = "";
+    for (int i = 1; i < MAX_TRACKS; i++) {
+        const track_t *t = &d->t[i];
+        if (!t->present || !t->audio) continue;
+        naudio++;
+        if (d->chd) continue;
+        if (d->mute[t->file]) { nmute++; continue; }
+        if (!d->sound[t->file]) continue;
+        nsound++;
+        const char *k = audio_file_kind(d->sound[t->file]);
+        size_t l = strlen(kinds);
+        if (!strstr(kinds, k)) snprintf(kinds + l, sizeof(kinds) - l, "%s%s", l ? "/" : "", k);
+    }
     if (!naudio) fprintf(stderr, "[disc] %s has no audio tracks: no music\n", path);
+    static int said;                    /* what the image is, once: the log of a report shows it */
+    if (naudio && !said) {
+        said = 1;
+        char how[96] = "";
+        if (nsound) snprintf(how, sizeof(how), ", %d from %s files", nsound, kinds);
+        const char *base = strrchr(path, '/');
+#ifdef _WIN32
+        const char *bbase = strrchr(path, '\\');
+        if (bbase && (!base || bbase > base)) base = bbase;
+#endif
+        fprintf(stderr, "[disc] %s: %s, %d music tracks%s%s\n", base ? base + 1 : path,
+                d->chd ? "CHD" : !strcmp(e, "cue") ? "cue sheet" : "image", naudio, how,
+                nmute ? " (some can't be played: see above)" : "");
+    }
     out->user = d;
     out->read_file = read_file;
     out->audio_frames = audio_frames;

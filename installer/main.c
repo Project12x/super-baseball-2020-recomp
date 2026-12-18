@@ -233,7 +233,7 @@ static int check_disc(const char *image, int quiet) {
     if (!sys_exists(image)) return wrong_disc(X_UNREADABLE, "That disc image isn't there any more.");
     if (disc_open(image, &d))
         return wrong_disc(X_UNREADABLE, "That file can't be read as a disc image. Give a .chd, or a .cue "
-                          "with its .bin files beside it.");
+                          "with its track files beside it.");
     size_t n;
     uint8_t *ipl = d.read_file(d.user, "IPL.TXT", &n);
     if (!ipl) {
@@ -266,8 +266,9 @@ static int check_disc(const char *image, int quiet) {
         return wrong_disc(X_DAMAGED, why);
     }
     if (!music && !quiet)
-        fprintf(stderr, "The image has no music tracks (an .iso of the data track): the game plays "
-                        "without its music. A .chd, or a .cue with its .bin files, has it.\n");
+        fprintf(stderr, "The image has no music tracks the game can play (an .iso of the data track, or "
+                        "music in a format it doesn't read: see above): the game plays without its "
+                        "music. A .chd, or a .cue with its .bin, .wav, .flac, .mp3 or .ogg tracks, has it.\n");
     return X_OK;
 }
 
@@ -636,7 +637,7 @@ static int prepare(const where_t *w, const char *image) {
     } else {
         if (find_kept(w, kept, sizeof(kept))) {
             rc = wrong_disc(X_NOT_BUILT, "No disc image to build the game from: choose your 2020 Super Baseball "
-                            "disc image (.chd, or .cue with its .bin files).");
+                            "disc image (.chd, or .cue with its track files).");
             goto out;
         }
         progress(0, "Checking the kept disc image");
@@ -655,7 +656,7 @@ static int play(const where_t *w, const char *image, int data_given, int nargs, 
         if (!image && !have_kept) {
             sys_message(TITLE,
                 "The game isn't built yet. It's built from your own disc image of 2020 Super Baseball "
-                "(Neo Geo CD, Japan): a .chd, or a .cue with its .bin files.\n\n"
+                "(Neo Geo CD, Japan): a .chd, or a .cue with its track files.\n\n"
 #ifdef _WIN32
                 "Drop the image on " APP ".exe, or start it as:\n  " APP ".exe \"C:\\path\\to\\your image.chd\"\n\n"
 #else
@@ -696,8 +697,9 @@ static void usage(FILE *to) {
         "\n"
         "  %s [IMAGE] [game options]\n"
         "      Plays. The first time (and after an update of this program) it builds the game\n"
-        "      from your disc image, IMAGE: a .chd, or a .cue with its .bin files. The image is\n"
-        "      kept with the game, which reads its music from it.\n"
+        "      from your disc image, IMAGE: a .chd, or a .cue with its track files (.bin, or\n"
+        "      .wav, .flac, .mp3 or .ogg for the music). The image is kept with the game,\n"
+        "      which reads its music from it.\n"
         "  %s --prepare [--disc=IMAGE] [--progress] [-j N]\n"
         "      Only builds it (RecompLauncher's setup step); without IMAGE, from the kept one.\n"
         "  %s --check IMAGE\n"

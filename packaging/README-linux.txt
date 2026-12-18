@@ -2,7 +2,8 @@
 ======================================================
 
 You need your own disc image of 2020 Super Baseball for the Neo Geo CD (Japan): a .chd, or a
-.cue with its .bin files beside it. Nothing of the game comes with this program: the first
+.cue with its track files beside it (.bin, or an .iso with the music as .wav, .flac, .mp3 or
+.ogg files). Nothing of the game comes with this program: the first
 time, it builds the game from your image on your PC (about a minute), keeps the image with
 it (the music is played from it), and then plays. After that it just plays.
 

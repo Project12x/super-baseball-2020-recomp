@@ -64,6 +64,16 @@ pin() { sed -n "s/^ARG $1=//p" "$REPO/packaging/Containerfile"; }
     leading_comment "$(ls "$TP"/libchdr/deps/zstd-*/zstd.h)"
     echo "https://github.com/facebook/zstd/blob/dev/LICENSE"
 
+    section "dr_wav, dr_flac and dr_mp3 (public domain or MIT No Attribution): a cue sheet's music files"
+    echo "https://github.com/mackron/dr_libs $(cat "$TP/audio/dr_libs.rev")"
+    echo
+    cat "$TP/audio/dr_libs-LICENSE"
+
+    section "stb_vorbis (public domain or MIT): a cue sheet's Ogg Vorbis music files"
+    echo "https://github.com/nothings/stb $(cat "$TP/audio/stb.rev")"
+    echo
+    cat "$TP/audio/stb-LICENSE"
+
     section "dr_flac (public domain or MIT No Attribution), in libchdr"
     sed -n '/^This software is available as a choice of the following licenses/,$p' \
         "$TP/libchdr/include/dr_libs/dr_flac.h" | sed '/^\*\//,$d'

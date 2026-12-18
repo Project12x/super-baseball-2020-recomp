@@ -32,9 +32,17 @@ set(SB2020_DISC "" CACHE FILEPATH "Your disc image (.chd, .cue or .iso)")
 set(SB2020_GAME_DIR "" CACHE PATH "Folder holding the disc's extracted files")
 set(SB2020_FILES 8 CACHE STRING "Number of generated C files")
 
-add_library(sb2020_disclib STATIC src/disc.c)
+# Cue sheets with WAV, FLAC, MP3 or Ogg Vorbis music tracks: decoders from scripts/setup.sh
+if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/audio/stb_vorbis.c)
+    message(FATAL_ERROR "third_party/audio is missing: run scripts/setup.sh")
+endif()
+add_library(sb2020_disclib STATIC src/disc.c src/disc_audio.c)
 target_include_directories(sb2020_disclib PUBLIC third_party/neogeorecomp/include)
+target_include_directories(sb2020_disclib PRIVATE third_party/audio)
 target_link_libraries(sb2020_disclib PUBLIC chdr-static)
+if(NOT MSVC)
+    target_link_libraries(sb2020_disclib PUBLIC m)     # stb_vorbis
+endif()
 
 add_executable(sb2020_disc src/disc_tool.c)
 target_link_libraries(sb2020_disc PRIVATE sb2020_disclib)

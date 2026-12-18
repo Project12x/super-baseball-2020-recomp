@@ -7,7 +7,8 @@ files, screenshots) is ever committed.
 
 ## What you need
 - **The game**: a disc image of the Neo Geo CD version, made from your own disc: a `.chd`, or a
-  `.cue` with its `.bin` files. The arcade and home cartridge ROMs won't work. No BIOS or other
+  `.cue` with its track files (`.bin`, or an `.iso` with the music as `.wav`, `.flac`, `.mp3` or
+  `.ogg` files). The arcade and home cartridge ROMs won't work. No BIOS or other
   system files are needed.
 - **The version**: the Japanese release. It still plays in English by default: the Japanese disc
   already has the game's English text, and the *Language* setting switches to Japanese. Other
@@ -58,13 +59,13 @@ disc image, with RecompLauncher's `recomplauncher.json` and CI for both (`docs/r
 Needs git, CMake 3.20+, Ninja or make, a C/C++ compiler and SDL 3.2 or newer (Fedora: `SDL3-devel`;
 Debian/Ubuntu: `libsdl3-dev`).
 ```
-scripts/setup.sh                       # neogeorecomp v0.2.0 + our patches, libchdr
+scripts/setup.sh                       # neogeorecomp v0.2.0 + our patches, libchdr, sound decoders
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSB2020_DISC="/path/to/2020 Super Baseball (JP).chd"
 cmake --build build
 build/sb2020                           # asks for the disc image the first time
 ```
-The disc image can be a `.chd`, a `.cue` with its `.bin` file(s), or an `.iso` of the data track
-(no music then). The build recompiles the program from it, and the game reads its files and music
+The disc image can be a `.chd`, a `.cue` with its `.bin` file(s) (or with `.wav`, `.flac`, `.mp3`
+or `.ogg` files for the music), or an `.iso` of the data track (no music then). The build recompiles the program from it, and the game reads its files and music
 from it at run time; a build refuses a disc whose program is not the one it was made from.
 `build/sb2020_disc IMAGE` lists the audio tracks (`--wav N OUT` writes one out).
 `tools/extract_disc.py IMAGE --out game` (Python 3) extracts and SHA-1-checks the data files, for
@@ -174,7 +175,7 @@ line of 5600 frames (`--render-check`; `--render-check-dump DIR`, `--render-shot
 
 ## Layout
 - `src/`       - the game (`main.c`), the generator (`recomp_main.c`), the disc reader (`disc.c`:
-                 CHD via libchdr, CUE/BIN, ISO) and its tool (`disc_tool.c`); the window
+                 CHD via libchdr, CUE/BIN, ISO; `disc_audio.c`, a cue's sound files) and its tool (`disc_tool.c`); the window
                  (`window.c`), input (`input.c`), menu (`menu.c`), settings and folders
                  (`settings.c`), the log file (`log_file.c`); the frame renderer (`render.c`),
                  its check against the scanline renderer (`render_check.c`) and in-between
@@ -193,14 +194,15 @@ line of 5600 frames (`--render-check`; `--render-check-dump DIR`, `--render-shot
                  (llvm-mingw; `cmake/llvm-mingw.cmake`), `check_kit.sh`, `notices.sh` and
                  `licenses/`, `sources.sh`, READMEs
 - `recomplauncher.json` - RecompLauncher's description of the game: inputs, setup, settings, saves
-- `scripts/`   - `setup.sh`: fetches neogeorecomp and libchdr at pinned revisions, applies patches
+- `scripts/`   - `setup.sh`: fetches neogeorecomp, libchdr and the sound decoders (dr_libs,
+                 stb_vorbis) at pinned revisions, applies patches
 - `tests/`     - input scripts for headless runs, `window_test.sh`, `render_test.sh`, `ach_test.c`,
-                 `coverage_test.c`
+                 `coverage_test.c`, `disc_audio_test.sh` (cue sheets with WAV/FLAC/MP3/Ogg music)
 - `docs/`      - `ROADMAP.md` (goals and phases), `feasibility.md` (the analysis),
                  `achievements.md` (the list, and how the game is watched for it), `release.md`
 - `tools/`     - `extract_disc.py` (the data files out of a CHD/CUE/ISO, SHA-1 checked),
                  `find_code.py` (68000 code discovery; needs `capstone`), `launcher_stand_in.py`
-- `third_party/` - neogeorecomp and libchdr, fetched by `setup.sh`; llvm-mingw and SDL3 for
+- `third_party/` - neogeorecomp, libchdr and `audio/` (the decoders), fetched by `setup.sh`; llvm-mingw and SDL3 for
                  Windows, by `build_windows.sh` (gitignored)
 - `game/`      - extracted disc files, if you use them (gitignored, copyrighted)
 

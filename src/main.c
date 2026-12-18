@@ -61,7 +61,7 @@ static const char *pick_disc(void) {
     };
     if (!SDL_Init(SDL_INIT_VIDEO)) return NULL;
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "2020 Super Baseball",
-        "Choose your 2020 Super Baseball (Neo Geo CD) disc image: a CHD, or a CUE with its BIN files.", NULL);
+        "Choose your 2020 Super Baseball (Neo Geo CD) disc image: a CHD, or a CUE with its track files.", NULL);
     s_picked[0] = 0;
     SDL_SetAtomicInt(&s_pick_done, 0);
     SDL_ShowOpenFileDialog(picked, NULL, NULL, filters, 2, NULL, false);

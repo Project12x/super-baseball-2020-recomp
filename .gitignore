@@ -22,6 +22,7 @@ IPL.TXT
 *.flac
 *.ogg
 *.opus
+*.mp3
 
 # Recompiled output and runtime entry lists (derived from game code)
 generated/

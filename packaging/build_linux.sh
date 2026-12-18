@@ -37,7 +37,8 @@ die() { printf '[build-linux] ERROR: %s\n' "$*" >&2; exit 1; }
 
 # --- on the host: run this script in the build container -----------------------------------------
 if [ ! -d "$LLVM" ] || [ ! -f /usr/local/share/appimage-runtime-x86_64 ]; then
-    [ -f third_party/neogeorecomp/src/cdbios.c ] && [ -f third_party/libchdr/CMakeLists.txt ] ||
+    [ -f third_party/neogeorecomp/src/cdbios.c ] && [ -f third_party/libchdr/CMakeLists.txt ] &&
+    [ -f third_party/audio/stb_vorbis.c ] ||
         die "third_party/ is missing or unpatched: run scripts/setup.sh first"
     if [ -n "${SB2020_CONTAINER_ENGINE:-}" ]; then engine=$SB2020_CONTAINER_ENGINE
     elif command -v podman >/dev/null 2>&1; then engine=podman
@@ -126,6 +127,7 @@ mapfile -t deps < <(printf '%s\n' "${deps[@]}" | sort -u)
     echo "runtime kit $(cat "$B/kit/share/sb2020/version.txt")"
     echo "neogeorecomp $(git -C third_party/neogeorecomp rev-parse --short HEAD) + patches/"
     echo "libchdr $(git -C third_party/libchdr rev-parse --short HEAD)"
+    echo "dr_libs $(cut -c1-12 third_party/audio/dr_libs.rev) (dr_wav, dr_flac, dr_mp3), stb $(cut -c1-12 third_party/audio/stb.rev) (stb_vorbis)"
     echo "SDL $(sed -n 's/^ARG SDL3_TAG=//p' packaging/Containerfile)"
     echo "Ubuntu 22.04 and apt.llvm.org packages:"
     for p in "${deps[@]}"; do dpkg-query -W -f='  ${Package} ${Version}\n' "$p" 2>/dev/null || echo "  $p"; done

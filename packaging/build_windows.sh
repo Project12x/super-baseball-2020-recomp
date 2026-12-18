@@ -36,7 +36,8 @@ done
 say() { printf '[build-windows] %s\n' "$*"; }
 die() { printf '[build-windows] ERROR: %s\n' "$*" >&2; exit 1; }
 for tool in git cmake ninja curl python3; do command -v $tool >/dev/null 2>&1 || die "$tool is not installed"; done
-[ -f third_party/neogeorecomp/src/cdbios.c ] && [ -f third_party/libchdr/CMakeLists.txt ] ||
+[ -f third_party/neogeorecomp/src/cdbios.c ] && [ -f third_party/libchdr/CMakeLists.txt ] &&
+    [ -f third_party/audio/stb_vorbis.c ] ||
     die "third_party/ is missing or unpatched: run scripts/setup.sh first"
 
 TP=$REPO/third_party
@@ -126,6 +127,7 @@ say "manifest, notices and the bundle's version"
     echo "runtime kit $(cat "$B/kit/share/sb2020/version.txt")"
     echo "neogeorecomp $(git -C third_party/neogeorecomp rev-parse --short HEAD) + patches/"
     echo "libchdr $(git -C third_party/libchdr rev-parse --short HEAD)"
+    echo "dr_libs $(cut -c1-12 third_party/audio/dr_libs.rev) (dr_wav, dr_flac, dr_mp3), stb $(cut -c1-12 third_party/audio/stb.rev) (stb_vorbis)"
     echo "SDL $SDL3_TAG"
     echo "llvm-mingw $LLVM_MINGW_TAG ($zip, sha256 $LLVM_MINGW_WIN_SHA256): clang and lld $major, MinGW-w64 (UCRT), libc++, compiler-rt"
 } >"$B/MANIFEST.txt"
