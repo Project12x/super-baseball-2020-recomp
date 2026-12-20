@@ -224,9 +224,9 @@ static void build(void) {
                      "Original: control stays locked to the fielder the game picked at contact.")->value,
                  160, "%s", switcher_on() ? "On" : "Original");
         snprintf(add(K_CHOICE, I_RADAR, "Fielding radar", c->radar ?
-                     "Shows a top-right minimap of all fielders, runners, ball, landing spot and camera view "
-                     "during fielding, plus screen-edge arrows toward off-screen fielders." :
-                     "Hidden. No overlay is drawn during fielding play.")->value,
+                     "Replaces the floating base diamond during fielding with a Neo Geo field map of all "
+                     "fielders, runners, ball and landing spot, plus edge arrows toward off-screen fielders." :
+                     "Hidden. Shows the original floating base diamond during fielding.")->value,
                  160, "%s", c->radar ? "On" : "Off");
         snprintf(add(K_CHOICE, I_CAMERA, "Fielding camera", camera_on() ?
                      "Smoothly looks ahead toward the predicted landing spot while a batted ball is in flight, "

@@ -47,9 +47,9 @@ int main(void) {
         float dx, dy;
         check(radar_edge_marker(160, 112, &ex, &ey, &dx, &dy) == 0, "center is on-screen");
         check(radar_edge_marker(800, 112, &ex, &ey, &dx, &dy) == 1 && ex == 312 && dx > 0.9f, "right off-screen marker");
-        check(radar_edge_marker(-300, -200, &ex, &ey, &dx, &dy) == 1 && !(ex < 76 && ey < 78),
+        check(radar_edge_marker(-300, -200, &ex, &ey, &dx, &dy) == 1 && !(ex >= 8 && ex < 76 && ey < 92),
               "top-left marker avoids scoreboard");
-        check(radar_edge_marker(600, -200, &ex, &ey, &dx, &dy) == 1 && !(ex > 236 && ey < 82),
+        check(radar_edge_marker(600, -200, &ex, &ey, &dx, &dy) == 1 && !(ex >= RADAR_X - 4 && ey < RADAR_Y + RADAR_H + 4),
               "top-right marker avoids radar");
     }
 
@@ -95,6 +95,38 @@ int main(void) {
         }
         check(inside_radar > 1000, "radar box rendered at 2x");
         check(outside_radar > 20, "off-screen arrows rendered outside radar box");
+        /* Confirm native Neo Geo HUD panel red border & blue interior colors exist. */
+        int has_red = 0, has_blue = 0, has_turf = 0;
+        for (int y = RADAR_Y * 2; y < (RADAR_Y + RADAR_H) * 2; y++) {
+            for (int x = RADAR_X * 2; x < (RADAR_X + RADAR_W) * 2; x++) {
+                uint32_t c = buf[y * 640 + x];
+                if (c == 0xFFFF0404u) has_red = 1;
+                if (c == 0xFF0404FFu) has_blue = 1;
+                if (c == 0xFF04C644u) has_turf = 1;
+            }
+        }
+        check(has_red && has_blue && has_turf, "native Neo Geo HUD red border, blue grid, and green turf present");
+    }
+
+    /* 5. Widescreen Centered vs Anchored placement checks. */
+    {
+        static uint32_t wbuf[852 * 448];
+        radar_state_t st;
+        memset(&st, 0, sizeof(st));
+        st.active = 1;
+        st.view_w = 426;
+        st.view_margin = 53;
+        st.hud_anchored = 0;
+        memset(wbuf, 0, sizeof(wbuf));
+        radar_draw(wbuf, 852, 2, &st);
+        check(wbuf[(RADAR_Y + 1) * 2 * 852 + (RADAR_X + 53 + 2) * 2] == 0xFFFF0404u,
+              "16:9 centered field map aligns at RADAR_X + 53");
+
+        st.hud_anchored = 1;
+        memset(wbuf, 0, sizeof(wbuf));
+        radar_draw(wbuf, 852, 2, &st);
+        check(wbuf[(RADAR_Y + 1) * 2 * 852 + (426 - RADAR_W - 8 + 2) * 2] == 0xFFFF0404u,
+              "16:9 anchored field map aligns at right corner");
     }
 
     printf("[radar_test] %d checks, %d failed\n", g_checks, g_fails);

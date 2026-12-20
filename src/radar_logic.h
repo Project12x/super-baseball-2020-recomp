@@ -5,11 +5,11 @@
 #define RADAR_GAME_W 320
 #define RADAR_GAME_H 224
 
-/* Top-right virtual box in 320x224 space: clear of scoreboard (left) and base diamond (y=92..130). */
-#define RADAR_X 240
+/* Top-right panel in 320x224 space, matching the top-left Scoreboard (y=8..87, h=80). */
+#define RADAR_X 236
 #define RADAR_Y 8
-#define RADAR_W 72
-#define RADAR_H 70
+#define RADAR_W 76
+#define RADAR_H 80
 
 /* Field coordinate bounds mapped into the inner radar rectangle. */
 #define RADAR_FIELD_X_MIN 0x0080
@@ -21,6 +21,7 @@ typedef struct {
     int      active;
     int      view_w;            /* 0 -> 320, or 426 in widescreen */
     int      view_margin;       /* 0 -> 0, or 53 in widescreen */
+    int      hud_anchored;      /* 1 when 16:9 Widescreen HUD is Anchored */
     int16_t  cam_x, cam_y;
     int16_t  ball_x, ball_y, ball_z;
     int16_t  land_x, land_y;

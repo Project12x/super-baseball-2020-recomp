@@ -181,6 +181,7 @@ void window_apply(void) {
     s_need_render = 1;
     widescreen_set(s_cfg.aspect == ASPECT_WIDE);
     widescreen_hud_set(s_cfg.aspect == ASPECT_WIDE && s_cfg.wide_hud == WIDE_HUD_ANCHORED);
+    radar_set_enabled(s_cfg.radar);
     s_vsync_on = s_cfg.sync != SYNC_OFF && SDL_SetRenderVSync(s_ren, 1);
     if (s_cfg.sync == SYNC_OFF) SDL_SetRenderVSync(s_ren, 0);
     update_refresh();
