@@ -16,8 +16,6 @@
 #define COL_NG_GOLD     0xFFE604u
 #define COL_NG_FIELDER  0x38D8FFu
 #define COL_DARK_ALPHA  0x080C0Au
-#define COL_OF_TINT_A   0x082610u
-#define COL_OF_TINT_B   0x04180Au
 
 static const char k_pos_glyph_char[9] = { 'P', 'C', '1', '2', '3', 'S', 'L', 'C', 'R' };
 
@@ -117,16 +115,24 @@ static void draw_grect_dashed_outside_diamond(uint32_t *px, int stride, int w, i
     if (x0 > x1) { int t = x0; x0 = x1; x1 = t; }
     if (y0 > y1) { int t = y0; y0 = y1; y1 = t; }
     for (int x = x0; x <= x1; x++) {
-        if (((x + y0) & 1) == 0 && !in_native_diamond(x, y0, map_cx))
-            put_gpx_alpha(px, stride, w, h, scale, x, y0, rgb, alpha);
-        if (((x + y1) & 1) == 0 && !in_native_diamond(x, y1, map_cx))
-            put_gpx_alpha(px, stride, w, h, scale, x, y1, rgb, alpha);
+        if (!in_native_diamond(x, y0, map_cx)) {
+            if (((x + y0) & 1) == 0) put_gpx_alpha(px, stride, w, h, scale, x, y0, rgb, alpha);
+            else put_gpx_alpha(px, stride, w, h, scale, x, y0, COL_NG_BLACK, 140);
+        }
+        if (y1 != y0 && !in_native_diamond(x, y1, map_cx)) {
+            if (((x + y1) & 1) == 0) put_gpx_alpha(px, stride, w, h, scale, x, y1, rgb, alpha);
+            else put_gpx_alpha(px, stride, w, h, scale, x, y1, COL_NG_BLACK, 140);
+        }
     }
-    for (int y = y0; y <= y1; y++) {
-        if (((x0 + y) & 1) == 0 && !in_native_diamond(x0, y, map_cx))
-            put_gpx_alpha(px, stride, w, h, scale, x0, y, rgb, alpha);
-        if (((x1 + y) & 1) == 0 && !in_native_diamond(x1, y, map_cx))
-            put_gpx_alpha(px, stride, w, h, scale, x1, y, rgb, alpha);
+    for (int y = y0 + 1; y < y1; y++) {
+        if (!in_native_diamond(x0, y, map_cx)) {
+            if (((x0 + y) & 1) == 0) put_gpx_alpha(px, stride, w, h, scale, x0, y, rgb, alpha);
+            else put_gpx_alpha(px, stride, w, h, scale, x0, y, COL_NG_BLACK, 140);
+        }
+        if (x1 != x0 && !in_native_diamond(x1, y, map_cx)) {
+            if (((x1 + y) & 1) == 0) put_gpx_alpha(px, stride, w, h, scale, x1, y, rgb, alpha);
+            else put_gpx_alpha(px, stride, w, h, scale, x1, y, COL_NG_BLACK, 140);
+        }
     }
 }
 
@@ -267,18 +273,6 @@ int radar_edge_marker(int sx, int sy, int *ex, int *ey, float *dx, float *dy) {
     return edge_marker_view(sx, sy, RADAR_GAME_W, 12, RADAR_DIAMOND_CX, ex, ey, dx, dy);
 }
 
-static int point_in_poly(int x, int y, const int *px, const int *py, int n) {
-    int inside = 0;
-    for (int i = 0, j = n - 1; i < n; j = i++) {
-        int yi = py[i], yj = py[j];
-        if (((yi > y) != (yj > y)) &&
-            ((double)x < (double)(px[j] - px[i]) * (double)(y - yi) / (double)(yj - yi) + (double)px[i])) {
-            inside = !inside;
-        }
-    }
-    return inside;
-}
-
 static void draw_edge_arrow(uint32_t *px, int stride, int w, int h, int scale,
                             int ex, int ey, float ux, float uy,
                             float size_v, uint32_t rgb, char glyph) {
@@ -311,17 +305,34 @@ static void draw_edge_arrow(uint32_t *px, int stride, int w, int h, int scale,
     }
 }
 
-/* Draws the translucent outfield fan, matching black-outlined white foul lines,
- * curved outfield wall arc and HR Zone accent strictly outside the native diamond. */
+static void draw_hr_zone_seg(uint32_t *px, int stride, int w, int h, int scale, int map_cx,
+                             int x0, int y0, int x1, int y1) {
+    int dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+    int dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+    int err = dx + dy;
+    for (;;) {
+        if (abs(x0 - map_cx) <= 16 && !in_native_diamond(x0, y0 + 1, map_cx)) {
+            uint32_t hz = ((x0 & 2) == 0) ? COL_NG_RED : COL_NG_GOLD;
+            put_gpx(px, stride, w, h, scale, x0, y0 + 1, hz);
+        }
+        if (x0 == x1 && y0 == y1) break;
+        int e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+}
+
+/* Draws the floating, completely transparent outfield extension: black-outlined
+ * white foul lines, curved outfield wall arc with gray inner bevel, and subtle
+ * center-field HR Zone accent strictly outside the native diamond. */
 static void draw_anchored_outfield(uint32_t *px, int stride, int w, int h, int scale,
-                                   int map_x0, int map_cx, int dx_off) {
+                                   int map_cx, int dx_off) {
     static const int16_t arc_x[9] = {
         0x140, 0x220, 0x380, 0x540, 0x700, 0x8C0, 0xA80, 0xBE0, 0xCC0
     };
     static const int16_t arc_y[9] = {
         0x940, 0x6A0, 0x480, 0x360, 0x300, 0x360, 0x480, 0x6A0, 0x940
     };
-    /* 12-point fair-field polygon hugging the exact foul-line extensions from outer 3B/1B corners. */
     int wx[12], wy[12];
     wx[0]  = map_cx;      wy[0]  = 124;
     wx[1]  = map_cx - 30; wy[1]  = 108;
@@ -331,34 +342,7 @@ static void draw_anchored_outfield(uint32_t *px, int stride, int w, int h, int s
     }
     wx[11] = map_cx + 30; wy[11] = 108;
 
-    int ix0 = map_x0, ix1 = map_x0 + RADAR_W - 1;
-    int iy0 = RADAR_Y, iy1 = RADAR_Y + RADAR_H - 1;
-    int iw = RADAR_W, ih = RADAR_H;
-    uint8_t mask[112 * 88];
-    memset(mask, 0, sizeof(mask));
-    for (int y = iy0; y <= iy1; y++) {
-        for (int x = ix0; x <= ix1; x++) {
-            if (point_in_poly(x, y, wx, wy, 12)) {
-                mask[(y - iy0) * iw + (x - ix0)] = 1;
-            }
-        }
-    }
-
-    /* 1. Subtle translucent outfield fan tint strictly outside the native diamond. */
-    for (int ly = 0; ly < ih; ly++) {
-        int gy = iy0 + ly;
-        if (gy > 111) break;
-        for (int lx = 0; lx < iw; lx++) {
-            if (!mask[ly * iw + lx]) continue;
-            int gx = ix0 + lx;
-            if (in_native_diamond(gx, gy, map_cx)) continue;
-            uint32_t tint = (((lx / 4) & 1) == 0) ? COL_OF_TINT_A : COL_OF_TINT_B;
-            put_gpx_alpha(px, stride, w, h, scale, gx, gy, tint, 115);
-        }
-    }
-
-    /* 2. Foul-line extensions & curved outfield wall arc in matching 0x04B34A style. */
-    /* Black outline pass first, then gray bevel on wall arc, then white core on top. */
+    /* Foul-line extensions & curved outfield wall arc in matching 0x04B34A style. */
     draw_gline_outlined_outside_diamond(px, stride, w, h, scale, map_cx,
                                         wx[1], wy[1], wx[2], wy[2],
                                         COL_NG_WHITE, 0, COL_NG_BLACK);
@@ -378,19 +362,9 @@ static void draw_anchored_outfield(uint32_t *px, int stride, int w, int h, int s
         draw_gline_masked(px, stride, w, h, scale, map_cx, wx[i], wy[i], wx[i + 1], wy[i + 1], COL_NG_WHITE);
     }
 
-    /* 3. Subtle HR Zone accent immediately below the center-field white wall arc. */
-    for (int lx = 0; lx < iw; lx++) {
-        int gx = ix0 + lx;
-        if (abs(gx - map_cx) > 16) continue;
-        for (int ly = 0; ly < ih; ly++) {
-            int gy = iy0 + ly;
-            if (gy > 62) break;
-            if (mask[ly * iw + lx]) {
-                uint32_t hz = ((gx & 2) == 0) ? COL_NG_RED : COL_NG_GOLD;
-                put_gpx(px, stride, w, h, scale, gx, gy + 1, hz);
-                break;
-            }
-        }
+    /* Subtle HR Zone accent immediately below the center-field white wall arc. */
+    for (int i = 4; i <= 7; i++) {
+        draw_hr_zone_seg(px, stride, w, h, scale, map_cx, wx[i], wy[i], wx[i + 1], wy[i + 1]);
     }
 }
 
@@ -455,8 +429,8 @@ void radar_draw(uint32_t *pixels, int stride, int scale, const radar_state_t *st
     int w = view_w * scale;
     int h = RADAR_GAME_H * scale;
 
-    /* 1. Extended outfield fan, foul lines, curved wall arc & HR Zone anchored to native diamond. */
-    draw_anchored_outfield(pixels, stride, w, h, scale, map_x0, map_cx, dx_off);
+    /* 1. Floating transparent outfield foul lines, curved wall arc & HR Zone anchored to native diamond. */
+    draw_anchored_outfield(pixels, stride, w, h, scale, map_cx, dx_off);
 
     /* Base coordinates anchored to native 0x04B34A base bags. */
     static const int16_t base_x[4] = { 0x700, 0x900, 0x700, 0x500 };
@@ -475,7 +449,7 @@ void radar_draw(uint32_t *pixels, int stride, int scale, const radar_state_t *st
     vx1 = clamp_int(vx1 + dx_off, map_x0 + 2, map_x0 + RADAR_W - 3);
     vy0 = clamp_int(vy0, RADAR_Y + 2, RADAR_Y + RADAR_H - 3);
     vy1 = clamp_int(vy1, RADAR_Y + 2, RADAR_Y + RADAR_H - 3);
-    draw_grect_dashed_outside_diamond(pixels, stride, w, h, scale, map_cx, vx0, vy0, vx1, vy1, COL_NG_WHITE, 160);
+    draw_grect_dashed_outside_diamond(pixels, stride, w, h, scale, map_cx, vx0, vy0, vx1, vy1, COL_NG_WHITE, 200);
 
     /* 3. Throw-target base highlight bracket around the native base bag (only when throwing). */
     if (st->ball_kind == 2 && st->ball_target_base >= 0 && st->ball_target_base < 4) {

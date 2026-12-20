@@ -94,7 +94,7 @@ int main(void) {
 
         radar_draw(buf, 640, 2, &st);
         int inside_map = 0, outside_map = 0;
-        int has_white = 0, has_black = 0, has_tint = 0;
+        int has_white = 0, has_black = 0;
         for (int y = 0; y < 448; y++) {
             for (int x = 0; x < 640; x++) {
                 uint32_t c = buf[y * 640 + x];
@@ -105,15 +105,16 @@ int main(void) {
                     inside_map++;
                     if (c == 0xFFFFFFFFu) has_white = 1;
                     if (c == 0xFF040404u) has_black = 1;
-                    if (c == 0xFF041107u || c == 0xFF020B05u) has_tint = 1;
                 } else {
                     outside_map++;
                 }
             }
         }
-        check(inside_map > 1000, "anchored field map rendered at 2x");
+        check(inside_map > 400, "floating field map rendered at 2x");
         check(outside_map > 20, "off-screen arrows rendered outside field map");
-        check(has_white && has_black && has_tint, "white wall arc, black outline and translucent outfield tint present");
+        check(has_white && has_black, "white wall arc and black outline present");
+        /* Open outfield interior pixel stays completely transparent (0). */
+        check(buf[76 * 2 * 640 + (264 - 16) * 2] == 0, "outfield interior left completely transparent");
         /* Clear pixel along native 3B-Home path must stay untouched (0). */
         check(buf[117 * 2 * 640 + (264 - 13) * 2] == 0, "native diamond interior pixel left untouched");
     }
