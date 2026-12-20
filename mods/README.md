@@ -4,10 +4,10 @@ Changes to how 2020 Super Baseball plays, built on the recompilation: fixes for 
 limits, and later a new look (name, teams, graphics, menus). This folder is the plan and, as each
 part is built, its code.
 
-Status (2026-12-07): **fix 1, stages 1 and 2 are built** (who goes for a batted ball and who covers which
-base; `infield-coverage.md`): off by default, *Fielding: Improved* in the menu turns it on. Tested
-by rules and in bot-played games, and played by the maintainer (2026-12-07): both stages "felt
-improved". Everything else is outline.
+Status (2026-12-20): **fixes #1, #2, #3, #8, #9, #10, #11, and #12 (a + b + 16:9 widescreen) are built**
+alongside the **Gameplay** submenu, master **Rules preset** (`Original` / `Improved` / `Custom`), and
+**Lineup & Positions** page (`52 / 64` hooks used; original Neo Geo rules remain the default).
+Fixes #4, #5, #6, and #7 remain outline.
 
 ## Rules
 - **The original stays the default.** Every change is a setting, off unless the player turns it
@@ -42,11 +42,15 @@ Finding the code: `tools/find_code.py` (capstone) for the program, and headless 
 ## How players get it
 Built into the release, switched in two places that share `settings.ini`:
 
-- **RecompLauncher**: a *Gameplay* group in `recomplauncher.json`'s `settings`, one choice per
-  fix (`fix_infield_coverage = 0|1`, there now), and later one *Rules: Original / Improved* choice
-  that sets them all.
-- **The game's menu** (`src/menu.c`): the same choices, with a line on what each changes
-  (*Fielding* is on the main page until there are enough for a page of their own).
+- **RecompLauncher**: a *Gameplay* group in `recomplauncher.json`'s `settings`, with a master
+  *Rules Preset* (`Original` / `Improved`), one choice per fix (`fix_infield_coverage`,
+  `fix_throws`, `fix_fielder_switch`, `fix_camera_lookahead`, `fix_ground_rule_double`,
+  `fix_scoreboard_3digit`, `fix_cross_league`), and `fielding_radar` (independent).
+- **The game's menu** (`src/menu.c`): the *Gameplay* submenu mirrors those settings with a
+  *Rules preset* (`Original` / `Improved` / `Custom`), and the *Lineup & Positions* page lets
+  either team swap batting order and defensive positions during a game (pitcher slot locked).
+  Display options also include `16:9 Widescreen`, `Widescreen HUD` (`Centered` / `Anchored`),
+  `Transparency` (`Smooth (50%)` / `Original`), and internal resolution up to `8x`.
 
 The launcher's `mods` entry (Thunderstore, GameBanana, loaders) and a `mods` folder with an *Open
 Mods Folder* action are for files players add themselves. That fits the later data mods (teams,
@@ -65,24 +69,22 @@ The list is the well-known one for this game, plus what play has shown (12). It 
 SNES one), so each item is first checked on the Neo Geo CD game. "Read" means read from the
 program, not yet confirmed in play.
 
-| # | Limit | What we know | The fix | Size |
+| # | Limit | What we know | The fix | Status / Size |
 |---|---|---|---|---|
-| 1 | Fielders are sent by the ball's direction alone; basemen wait on their bags as a ball rolls by; the pitcher chases balls into the outfield | Read: ten fixed plays picked by direction (`infield-coverage.md`) | Assign fielders by where the ball lands, who is on base and who gets there first | Large; **stages 1 and 2 built** |
-| 2 | The player can't choose which fielder to run | Read: the nearest of the nine to the landing point at the hit (`$3096`), never changed | A switch button: the next nearest; the one left takes back his assignment | Medium |
-| 3 | A thrown ball is caught by any fielder in its path (the pitcher, most of all) | Read, not yet watched in play: the ball's kind is the word at `$1000BE` (1 batted, 2 thrown, 4 pitched; a throw starts at `$5D9C`) and a thrown ball has the base it is for at `+$62`. A fielder takes a ball through one test, `$BE78` (within `$18` of him and under `$60` above), called from 18 places; a fielder on a base runs it for any ball, his own base's throw or not (`$6CB2`) | Only the fielder thrown to catches it, and a cutoff man when one is called: likely a hook on `$BE78` that says no to the others while the ball is a throw | Medium; next |
-| 4 | No infield fly rule | To map | Runners on first and second (or loaded), under two out, a fair fly an infielder can take: the batter is out, the runners need not go | Medium |
-| 5 | A runner who has touched the next base can't go back | To map: the runners' states (`$1000B2` has who is on and who is going) | Let him turn back, tagging the bases in reverse | Large |
-| 6 | No lead-offs; a steal starts only as the pitcher delivers | In play: a steal goes "as the pitcher gets set". Lead-offs: to check | Lead-offs with a button, and pickoffs that can catch them | Large |
-| 7 | The computer's batters always swing for a straight, hard hit | To map | Aim by the batter's power and the runners: bunts, pulled and opposite-field hits | Medium |
-| 8 | A ball deep in the stands can stick there, for an inside-the-park home run | To reproduce (`--bot`, then `--poke` the ball) | Dead ball, ground-rule double | Small |
-| 9 | Runs above 99 wrap to 0 | In play (2026-12-07, the visitors' runs poked to 101 in the bottom of the 9th): the panel shows 1, but the game went on after the home side reached 3, so the result reads the real count (one byte a side, game task `+$44`/`+$45`). Only the panel is wrong | Three digits on the panel | Small |
-| 10 | Teams of different leagues only meet in the World Series | To map: team select | Any two teams in a single game | Small |
-| 11 | Fielding positions and the batting order can't be changed, only players replaced | To map: the lineup (`$2EC4` fills the nine fielders from a nine-byte list) | A lineup page in the time-out menu: swap positions, reorder | Medium |
-| 12 | With the ball in play it is hard to see your fielders, most of all in the outfield: the view is a small piece of the field around the ball | From the maintainer's play (2026-12-07); not in the well-known list. Known: where all nine fielders, the runners and the ball are (`infield-coverage.md`). To map: the camera (what it follows, where its place is kept) and how the game builds the field's sprites | Cheapest first: (a) a radar, a small map of the whole field with fielders, runners and ball, drawn by the runtime, and markers at the screen's edge toward your fielders; (b) the camera looking ahead of the ball, toward where it comes down, so the fielder there is on screen sooner; (c) a real zoom out: the game builds sprites for one screen only, so a wider view means the runtime drawing the field from the game's own map and placing the players itself | (a) Medium, (b) Medium, (c) Large |
+| 1 | Fielders are sent by the ball's direction alone; basemen wait on their bags as a ball rolls by; the pitcher chases balls into the outfield | Read: ten fixed plays picked by direction (`infield-coverage.md`) | Assign fielders by where the ball lands, who is on base and who gets there first | **Built** (`mods/coverage.c`, `fix_infield_coverage`) — Large |
+| 2 | The player can't choose which fielder to run | Nearest fielder picked at contact (`$3096`) | Switch button (`Tab` / `L1` / `R1` / `C` on defense) cycles to the next-nearest fielder; previous fielder returns to assignment | **Built** (`mods/switcher.c`, `fix_fielder_switch`) — Medium |
+| 3 | A thrown ball is caught by any fielder in its path (the pitcher, most of all) | Throw target base at `+$62`, catch gate `$BE78`, ball kind `$1000BE` | Only the target base fielder (or an active human cutoff) catches throws in flight; loose/overthrown balls remain recoverable by anyone | **Built** (`mods/throws.c`, `fix_throws`) — Medium |
+| 4 | No infield fly rule | To map | Runners on first and second (or loaded), under two out, a fair fly an infielder can take: the batter is out, the runners need not go | Open — Medium |
+| 5 | A runner who has touched the next base can't go back | To map: the runners' states (`$1000B2` has who is on and who is going) | Let him turn back, tagging the bases in reverse | Open — Large |
+| 6 | No lead-offs; a steal starts only as the pitcher delivers | In play: a steal goes "as the pitcher gets set". Lead-offs: to check | Lead-offs with a button, and pickoffs that can catch them | Open — Large |
+| 7 | The computer's batters always swing for a straight, hard hit | To map | Aim by the batter's power and the runners: bunts, pulled and opposite-field hits | Open — Medium |
+| 8 | A ball deep in the stands can stick there, for an inside-the-park home run | Fair ball trapped in the stands stays live | Dead ball, ground-rule double (batter to 2B, runners advance two bases) | **Built** (`mods/groundrule.c`, `fix_ground_rule_double`) — Small |
+| 9 | Runs above 99 wrap to 0 | Internal scores (game task `+$44`/`+$45`) hold 0..255; only HUD/end-check clamped at 99 | Allows scores up to 255 and displays all 3 digits on the HUD and score box | **Built** (`mods/scoreboard.c`, `fix_scoreboard_3digit`) — Small |
+| 10 | Teams of different leagues only meet in the World Series | Team select restricted to same league outside World Series | In 1P vs 2P exhibition games, UP/DOWN toggles League 1 / League 2 for any of the 12 teams (1P League unchanged) | **Built** (`mods/matchup.c`, `fix_cross_league`) — Small |
+| 11 | Fielding positions and the batting order can't be changed, only players replaced | Live lineup tables in RAM (`$2EC4`) | *Lineup & Positions* pause menu page: swap batting order and defensive positions for either team (pitcher position locked) | **Built** (`mods/lineup.c`, 0 hooks) — Medium |
+| 12 | With the ball in play it is hard to see your fielders, most of all in the outfield: the view is a small piece of the field around the ball | RAM holds all 9 fielders, ball, landing spot (`$100066`/`$10006A`), and camera (`$104252`/`$104256`) | (a) Floating transparent back-wall Field Map anchored to the native base diamond (`0x04B34A`) with outfielders, active chasers, ball, landing `X`, dashed camera box and edge arrows; (b) smooth landing-spot camera look-ahead; (c) true 16:9 widescreen (`426×224`) with toggleable HUD anchoring | **Built** (`src/radar.c` + `fielding_radar`; `mods/camera.c` + `fix_camera_lookahead`; `mods/widescreen.c` + `aspect=wide` / `wide_hud`) |
 
-Order: 1 first (stages 1 and 2 done), then 3 (throws) and 12 (seeing the fielders), which are what
-a player meets on every ball in play; 2 with them, as it sits on the same code. Then 9, 8 and 10 as
-small wins, then 4, 7, 11, and the runners (5, 6) last, as the largest unknown.
+Order for remaining fixes: 4 (infield fly), 7 (CPU batter variety), and the runners (5, 6) last as the largest unknowns.
 
 ## Later: a new look
 Graphics has its outline (`graphics.md`); the others are not looked into yet.
@@ -98,5 +100,12 @@ Graphics has its outline (`graphics.md`); the others are not looked into yet.
 - `README.md` - this outline
 - `infield-coverage.md` - fix 1: how the game sends its fielders now, and how it should
 - `graphics.md` - a better-looking field and players: the ways to get there, and what to build
-- `coverage.c`, `coverage_logic.c` - fix 1: the game's side (hooks, `--cover-log`), and the rules
-- `<name>.c` - each mod, as it is built
+- `coverage.c`, `coverage_logic.c` - fix 1: infield coverage (`--cover-fix`, `--cover-log`)
+- `throws.c`, `throws_logic.c` - fix 3: throw interception filter (`--throw-fix`, `--throw-log`)
+- `switcher.c`, `switcher_logic.c` - fix 2: manual fielder switching (`--switch-fix`, `--switch-log`)
+- `camera.c`, `camera_logic.c` - fix 12b: fielding camera look-ahead (`--camera-fix`, `--camera-log`)
+- `groundrule.c`, `groundrule_logic.c` - fix 8: stands ball ground-rule double (`--groundrule-fix`, `--groundrule-log`)
+- `scoreboard.c`, `scoreboard_logic.c` - fix 9: 3-digit scoreboard up to 255 (`--score3-fix`, `--score3-log`)
+- `matchup.c`, `matchup_logic.c` - fix 10: cross-league exhibition (`--crossleague-fix`, `--crossleague-log`)
+- `lineup.c`, `lineup_logic.c` - fix 11: live batting order & position swapping (0 hooks, `--lineup-log`)
+- `widescreen.c`, `widescreen_logic.c` - fix 12c: true 16:9 widescreen (`426x224`) & HUD anchoring (`--widescreen`, `--wide-hud`, `--widescreen-log`)

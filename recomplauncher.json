@@ -132,7 +132,7 @@
       "id": "fielding_radar",
       "label": "Fielding Radar",
       "group": "Gameplay",
-      "help": "Shows a minimap of all fielders, runners, ball, landing spot and camera view during fielding, plus edge arrows toward off-screen fielders.",
+      "help": "Extends the floating base diamond with a back-wall stadium arc, outfielders, ball, landing spot and camera view during fielding, plus edge arrows toward off-screen fielders.",
       "choices": [
         { "label": "On", "set": { "fielding_radar": "1" } },
         { "label": "Off", "set": { "fielding_radar": "0" } }

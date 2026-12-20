@@ -224,8 +224,8 @@ static void build(void) {
                      "Original: control stays locked to the fielder the game picked at contact.")->value,
                  160, "%s", switcher_on() ? "On" : "Original");
         snprintf(add(K_CHOICE, I_RADAR, "Fielding radar", c->radar ?
-                     "Extends the floating base diamond into a full field map during fielding with all "
-                     "fielders, ball, landing spot and off-screen edge arrows." :
+                     "Extends the floating base diamond with a back-wall field map during fielding "
+                     "(outfielders, ball, landing spot and off-screen edge arrows)." :
                      "Off. Shows only the original floating base diamond during fielding.")->value,
                  160, "%s", c->radar ? "On" : "Off");
         snprintf(add(K_CHOICE, I_CAMERA, "Fielding camera", camera_on() ?

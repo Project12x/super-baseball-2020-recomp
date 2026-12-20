@@ -289,6 +289,25 @@ Done as follows (`docs/release.md` has all of it):
 - Not done: a real Windows PC, a Steam Deck and RecompLauncher itself; the console id `ngcd` and
   the game id with the launcher's maintainers.
 
+## Post-v0.1.0 milestones (done, 2026-12-20)
+- **50% alpha transparency & 30 Hz VFX de-flickering** (`src/render.c`, `transparency = smooth|original`,
+  `tests/deflicker_test.c`): draws shadows and 30 Hz flickering effects (such as the HR ball trail)
+  every frame at 50% alpha instead of blinking every other frame.
+- **Internal resolution up to 8x** (`Auto`, `Original`, `2x`, `3x`, `4x`, `6x`, `8x`).
+- **True 16:9 widescreen (`426x224`) & toggleable HUD anchoring** (`mods/widescreen.c`, 4 hooks):
+  populates 8 extra scroll columns from the game's real stadium maps, widens sprite culling in
+  `r_00B2A2`, skips Fix Layer overscan black columns, and supports `wide_hud = centered|anchored`.
+- **Gameplay & QoL fixes** (`mods/README.md`; 52 / 64 hooks used, original Neo Geo rules default):
+  fixes #1 (infield coverage), #2 (manual fielder switching), #3 (throw interception filter), #8
+  (stands ball ground-rule double), #9 (3-digit scoreboard up to 255), #10 (cross-league
+  exhibition), #11 (live batting order & position swapping, 0 hooks), #12a (floating transparent
+  back-wall Field Map anchored to the native base diamond `0x04B34A` + off-screen edge arrows,
+  pitcher/stationary basemen hidden from the diamond), and #12b (camera look-ahead). Added the
+  *Gameplay* submenu, master *Rules preset* (`Original` / `Improved` / `Custom`), and *Lineup &
+  Positions* page.
+- **Tests:** 12 standalone C unit tests (`ctest` / `scripts/build_windows_local.ps1`), updated
+  `tests/window_test.sh` (for the 11-row main menu and *Gameplay* submenu), and `tests/render_test.sh`.
+
 ## Later / open
-- Widescreen (sprites parked off-screen, 320-wide culling, 40-column fix layer): per-scene patches.
+- Remaining gameplay mods (#4 infield fly, #5 runner retreat, #6 lead-offs & pickoffs, #7 CPU batter variety; see `mods/README.md`).
 - Whether the CD-board support goes upstream to neogeorecomp.
