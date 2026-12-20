@@ -5,12 +5,14 @@
 #include "input.h"
 #include "launcher.h"
 #include "settings.h"
+#include "switcher.h"
+#include "throws.h"
 #include "window.h"
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 
-enum { P_MAIN, P_DISPLAY, P_SOUND, P_CONTROLS1, P_CONTROLS2, P_ACHIEVEMENTS, P_HOWTO };
+enum { P_MAIN, P_GAMEPLAY, P_DISPLAY, P_SOUND, P_CONTROLS1, P_CONTROLS2, P_ACHIEVEMENTS, P_HOWTO };
 enum { K_ACTION, K_PAGE, K_CHOICE, K_SLIDER, K_BIND, K_ACH, K_INFO };
 #define MAX_ITEMS 40
 #define MAX_ROWS 13                             /* shown at once; longer pages scroll */
@@ -37,7 +39,8 @@ static float s_left_arrow[MAX_ITEMS], s_arrow_w;   /* where each row's "<" is */
 enum {
     I_RESUME = 1, I_DISPLAY, I_SOUND, I_CTRL1, I_CTRL2, I_QUIT, I_BACK,
     I_WINDOW, I_SHAPE, I_FILTER, I_INTEGER, I_PACING, I_VSYNC, I_MUSIC, I_EFFECTS, I_DEFAULTS,
-    I_RESOLUTION, I_SHRINK, I_TRANSPARENCY, I_MOTION, I_LANGUAGE, I_ACHIEVEMENTS, I_POPUPS, I_HOWTO, I_FIELDING,
+    I_RESOLUTION, I_SHRINK, I_TRANSPARENCY, I_MOTION, I_LANGUAGE, I_ACHIEVEMENTS, I_POPUPS, I_HOWTO,
+    I_GAMEPLAY, I_FIELDING, I_THROWS, I_SWITCH, I_RADAR,
     I_BIND0 = 100, I_ACH0 = 200, I_INFO0 = 300
 };
 
@@ -91,7 +94,8 @@ static const struct { const char *label, *value, *help; } k_howto[] = {
       "your pitcher throws anyway. {B} with a direction throws to that base to pick off a runner." },
     { "Fielding", "{STICK}, {A} jump",
       "You play the fielder nearest the ball; the game picks him. Run him to it with the {STICK}; "
-      "{A} jumps for a high one. Catches earn $800, jumping $1000, diving $1500." },
+      "{A} jumps for a high one. With Fielder switching on, {SWITCH} (or {C}) cycles control. "
+      "Catches earn $800, jumping $1000, diving $1500." },
     { "Throwing", "{A} throw, {B} touch",
       "With the ball, hold a direction and press {A} to throw to that base: up second, right first, "
       "left third, down home. {B} and a direction runs to that base to touch it." },
@@ -110,7 +114,8 @@ static void howto_fill(char *out, size_t n, const char *t, int pad) {
         const char *end = *t == '{' ? strchr(t, '}') : NULL;
         if (end) {
             static const struct { const char *name; int act; } acts[] = {
-                { "A", ACT_A }, { "B", ACT_B }, { "C", ACT_C }, { "D", ACT_D }, { "START", ACT_START } };
+                { "A", ACT_A }, { "B", ACT_B }, { "C", ACT_C }, { "D", ACT_D }, { "START", ACT_START },
+                { "SWITCH", ACT_SWITCH } };
             size_t len = (size_t)(end - t - 1);
             for (size_t i = 0; i < sizeof(acts) / sizeof(acts[0]); i++)
                 if (strlen(acts[i].name) == len && !strncmp(t + 1, acts[i].name, len))
@@ -167,12 +172,32 @@ static void build(void) {
         snprintf(add(K_CHOICE, I_LANGUAGE, "Language",
                      "The game's own text: English, as on overseas consoles, or the original Japanese. From the next screen.")->value,
                  160, "%s", c->language == LANG_JAPANESE ? "Japanese" : "English");
-        snprintf(add(K_CHOICE, I_FIELDING, "Fielding", coverage_on() ?
+        add(K_PAGE, I_GAMEPLAY, "Gameplay", "Infield coverage, throw interceptions, manual fielder switching "
+                                            "and the fielding radar.");
+        add(K_ACTION, I_QUIT, "Quit Game", "Saves the settings and the memory card, and quits.");
+        break;
+    case P_GAMEPLAY:
+        snprintf(add(K_CHOICE, I_FIELDING, "Infield coverage", coverage_on() ?
                      "Fielders go by where the ball lands: the pitcher stays in the infield, the nearest "
                      "infielder takes the ball and first base is always covered. From the next batted ball." :
                      "The game's own fielding: one of ten set plays, picked by the ball's direction alone.")->value,
                  160, "%s", coverage_on() ? "Improved" : "Original");
-        add(K_ACTION, I_QUIT, "Quit Game", "Saves the settings and the memory card, and quits.");
+        snprintf(add(K_CHOICE, I_THROWS, "Throw interceptions", throws_on() ?
+                     "Only the intended base fielder (or an active human cutoff) catches a thrown ball in "
+                     "flight. Overthrown or loose balls can still be recovered by anyone." :
+                     "Original: any fielder passing near a thrown ball (especially the pitcher) can snatch it.")->value,
+                 160, "%s", throws_on() ? "Fixed" : "Original");
+        snprintf(add(K_CHOICE, I_SWITCH, "Fielder switching", switcher_on() ?
+                     "Press Switch Fielder (Tab / L1 / R1) or C on defense to cycle control to the "
+                     "next-nearest fielder; the previous fielder returns to his assignment." :
+                     "Original: control stays locked to the fielder the game picked at contact.")->value,
+                 160, "%s", switcher_on() ? "On" : "Original");
+        snprintf(add(K_CHOICE, I_RADAR, "Fielding radar", c->radar ?
+                     "Shows a top-right minimap of all fielders, runners, ball, landing spot and camera view "
+                     "during fielding, plus screen-edge arrows toward off-screen fielders." :
+                     "Hidden. No overlay is drawn during fielding play.")->value,
+                 160, "%s", c->radar ? "On" : "Off");
+        add(K_ACTION, I_BACK, "Back", "");
         break;
     case P_DISPLAY: {
         /* Each choice explains itself: what it does, what it costs, which to pick */
@@ -332,7 +357,7 @@ static void back(void) {
         int from = s_page;
         go(P_MAIN);
         s_sel = from == P_HOWTO ? 1 : from == P_DISPLAY ? 2 : from == P_SOUND ? 3 : from == P_CONTROLS1 ? 4 :
-                from == P_CONTROLS2 ? 5 : 6;
+                from == P_CONTROLS2 ? 5 : from == P_ACHIEVEMENTS ? 6 : 8;
     }
 }
 
@@ -347,6 +372,7 @@ static void change(int dir) {
     case I_QUIT: if (!dir) { close_menu(); window_quit(); } return;
     case I_BACK: if (!dir) back(); return;
     case I_DISPLAY: if (!dir) go(P_DISPLAY); return;
+    case I_GAMEPLAY: if (!dir) go(P_GAMEPLAY); return;
     case I_HOWTO: if (!dir) go(P_HOWTO); return;
     case I_SOUND: if (!dir) go(P_SOUND); return;
     case I_CTRL1: if (!dir) go(P_CONTROLS1); return;
@@ -363,6 +389,21 @@ static void change(int dir) {
         settings_save();
         build();
         return;
+    case I_THROWS:
+        throws_set(!throws_on());
+        settings_set_int("fix_throws", throws_on());
+        settings_save();
+        build();
+        return;
+    case I_SWITCH:
+        switcher_set(!switcher_on());
+        settings_set_int("fix_fielder_switch", switcher_on());
+        settings_save();
+        build();
+        return;
+    case I_RADAR:
+        c->radar = !c->radar;
+        break;
     case I_DEFAULTS:
         if (!dir) { input_defaults(s_page - P_CONTROLS1); settings_save(); menu_toast("Controls reset"); build(); }
         return;
@@ -574,8 +615,8 @@ void menu_draw(SDL_Renderer *r, int w, int h, int show_button) {
         s_panel = (SDL_FRect){ (w - pw) / 2, (h - ph) / 2, pw, ph };
         fill(r, s_panel, 18, 22, 52, 240);
         fill(r, (SDL_FRect){ s_panel.x, s_panel.y, pw, line * 1.5f }, 40, 60, 140, 255);
-        static const char *const titles[] = { "2020 Super Baseball", "Display", "Sound", "Controls: Player 1", "Controls: Player 2",
-                                              "Achievements", "How to Play" };
+        static const char *const titles[] = { "2020 Super Baseball", "Gameplay", "Display", "Sound",
+                                              "Controls: Player 1", "Controls: Player 2", "Achievements", "How to Play" };
         char title[96];
         if (s_page == P_ACHIEVEMENTS) {
             int total, got = achievements_points(&total);

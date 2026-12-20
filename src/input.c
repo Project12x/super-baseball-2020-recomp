@@ -5,21 +5,23 @@
 #include <string.h>
 
 static const char *const k_act_key[ACT_COUNT] = {
-    "up", "down", "left", "right", "a", "b", "c", "d", "start", "select"
+    "up", "down", "left", "right", "a", "b", "c", "d", "start", "select", "switch"
 };
 static const char *const k_act_name[ACT_COUNT] = {
-    "Up", "Down", "Left", "Right", "A", "B", "C", "D", "Start", "Select"
+    "Up", "Down", "Left", "Right", "A", "B", "C", "D", "Start", "Select", "Switch Fielder"
 };
-static const uint8_t k_act_bit[ACT_COUNT] = { NG_UP, NG_DOWN, NG_LEFT, NG_RIGHT, NG_A, NG_B, NG_C, NG_D, 0, 0 };
+static const uint8_t k_act_bit[ACT_COUNT] = { NG_UP, NG_DOWN, NG_LEFT, NG_RIGHT, NG_A, NG_B, NG_C, NG_D, 0, 0, 0 };
 
 /* Neo Geo A/B/C/D on the face buttons in reading order: south, east, west, north. */
 static const char *const k_default[2][ACT_COUNT] = {
     { "key:Up, pad:dpup, axis:lefty-", "key:Down, pad:dpdown, axis:lefty+",
       "key:Left, pad:dpleft, axis:leftx-", "key:Right, pad:dpright, axis:leftx+",
       "key:Z, pad:a", "key:X, pad:b", "key:C, pad:x", "key:V, pad:y",
-      "key:Return, pad:start", "key:Backspace, pad:back" },
+      "key:Return, pad:start", "key:Backspace, pad:back",
+      "key:Tab, pad:leftshoulder, pad:rightshoulder" },
     { "pad:dpup, axis:lefty-", "pad:dpdown, axis:lefty+", "pad:dpleft, axis:leftx-", "pad:dpright, axis:leftx+",
-      "pad:a", "pad:b", "pad:x", "pad:y", "pad:start", "pad:back" },
+      "pad:a", "pad:b", "pad:x", "pad:y", "pad:start", "pad:back",
+      "pad:leftshoulder, pad:rightshoulder" },
 };
 
 enum { B_KEY, B_BUTTON, B_AXIS };
@@ -214,18 +216,28 @@ static int active(int p, const bind_t *b, const bool *keys) {
     }
 }
 
+static int s_switch_prev[2], s_switch_edge[2];
+
+int input_switch_edge(int player) {
+    return (player >= 0 && player < 2) ? s_switch_edge[player] : 0;
+}
+
 void input_read(ng_input_t *in) {
     const bool *keys = SDL_GetKeyboardState(NULL);
     for (int p = 0; p < 2; p++) {
         uint8_t bits = 0, start = 0, select = 0;
+        int sw = 0;
         for (int a = 0; a < ACT_COUNT; a++) {
             int on = 0;
             for (int i = 0; i < s_nbind[p][a] && !on; i++) on = active(p, &s_bind[p][a][i], keys);
             if (!on) continue;
             if (a == ACT_START) start = 1;
             else if (a == ACT_SELECT) select = 1;
+            else if (a == ACT_SWITCH) sw = 1;
             else bits |= k_act_bit[a];
         }
+        s_switch_edge[p] = sw && !s_switch_prev[p];
+        s_switch_prev[p] = sw;
         /* A joystick can't push both ways at once; neither wins. */
         if ((bits & (NG_UP | NG_DOWN)) == (NG_UP | NG_DOWN)) bits &= (uint8_t)~(NG_UP | NG_DOWN);
         if ((bits & (NG_LEFT | NG_RIGHT)) == (NG_LEFT | NG_RIGHT)) bits &= (uint8_t)~(NG_LEFT | NG_RIGHT);

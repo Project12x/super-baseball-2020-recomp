@@ -21,6 +21,7 @@
  *             (the fielding team's +$35 bit 7; the team is A4 in $2F16) */
 #include "coverage.h"
 #include "coverage_logic.h"
+#include "switcher.h"
 #include <neogeorecomp/bus.h>
 #include <neogeorecomp/cpu.h>
 #include <neogeorecomp/neogeo.h>
@@ -182,7 +183,8 @@ static void replay(void) {
 
     /* the pitcher gives up a ball that is out of the infield or past him */
     uint32_t p = fielder(COV_P), pst = ng_r32(p);
-    if ((pst == 0xF7E2 || pst == 0xF7F0 || pst == 0x10876 || pst == 0x10888 || pst == 0xF73A || pst == 0x106EC) &&
+    if (switcher_selected() != COV_P &&
+        (pst == 0xF7E2 || pst == 0xF7F0 || pst == 0x10876 || pst == 0x10888 || pst == 0xF73A || pst == 0x106EC) &&
         coverage_pitcher_back(b, place(p))) {
         int first = 0;                              /* is anyone covering first? */
         for (int i = 0; i < 9; i++) {

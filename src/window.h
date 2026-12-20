@@ -17,6 +17,7 @@ enum { SYNC_VSYNC, SYNC_VRR, SYNC_OFF, SYNC_COUNT };
 typedef struct {
     int fullscreen, aspect, filter, integer, pacing, sync;
     int resolution, shrink, transparency, motion;
+    int radar;                          /* settings.ini fielding_radar = 0 | 1 */
     int language;                       /* LANG_*: settings.ini language = english | japanese */
     int music, effects;                 /* percent */
 } video_config_t;

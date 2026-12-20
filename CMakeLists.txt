@@ -57,9 +57,10 @@ target_link_libraries(sb2020_recomp PRIVATE m68krecomp_core sb2020_disclib)
 # generated C needs (the kit), and a toolchain (packaging/); the program builds the game on the
 # player's PC. docs/release.md has the whole of it.
 set(GAME_SOURCES src/main.c src/window.c src/input.c src/menu.c src/settings.c src/log_file.c
-    src/render.c src/render_check.c src/motion.c src/explore.c
+    src/render.c src/render_check.c src/motion.c src/explore.c src/radar.c src/radar_logic.c
     src/achievements.c src/ach_logic.c src/launcher.c src/season.c
-    mods/coverage.c mods/coverage_logic.c)
+    mods/coverage.c mods/coverage_logic.c mods/throws.c mods/throws_logic.c
+    mods/switcher.c mods/switcher_logic.c)
 
 # The runtime for the kit: the game's own sources, expecting the generated table at link time
 add_library(sb2020_runtime STATIC ${GAME_SOURCES})
@@ -172,6 +173,16 @@ add_executable(sb2020_deflicker_test tests/deflicker_test.c src/render.c)
 target_include_directories(sb2020_deflicker_test PRIVATE src third_party/neogeorecomp/include)
 target_link_libraries(sb2020_deflicker_test PRIVATE SDL3::SDL3)
 add_test(NAME deflicker COMMAND sb2020_deflicker_test)
+add_executable(sb2020_throws_test tests/throws_test.c mods/throws_logic.c)
+target_include_directories(sb2020_throws_test PRIVATE mods)
+add_test(NAME throws COMMAND sb2020_throws_test)
+add_executable(sb2020_switcher_test tests/switcher_test.c mods/switcher_logic.c)
+target_include_directories(sb2020_switcher_test PRIVATE mods)
+add_test(NAME switcher COMMAND sb2020_switcher_test)
+add_executable(sb2020_radar_test tests/radar_test.c src/radar_logic.c)
+target_include_directories(sb2020_radar_test PRIVATE src)
+target_link_libraries(sb2020_radar_test PRIVATE m)
+add_test(NAME radar COMMAND sb2020_radar_test)
 
 if(SB2020_DISC OR SB2020_GAME_DIR)
     if(SB2020_DISC)

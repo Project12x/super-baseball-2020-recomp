@@ -50,8 +50,11 @@ foreach ($f in $GenSources) {
 $GameSources = @(
     'src/main.c', 'src/window.c', 'src/input.c', 'src/menu.c', 'src/settings.c', 'src/log_file.c',
     'src/render.c', 'src/render_check.c', 'src/motion.c', 'src/explore.c',
+    'src/radar.c', 'src/radar_logic.c',
     'src/achievements.c', 'src/ach_logic.c', 'src/launcher.c', 'src/season.c',
-    'mods/coverage.c', 'mods/coverage_logic.c'
+    'mods/coverage.c', 'mods/coverage_logic.c',
+    'mods/throws.c', 'mods/throws_logic.c',
+    'mods/switcher.c', 'mods/switcher_logic.c'
 )
 $GameObjs = @()
 foreach ($rel in $GameSources) {
@@ -112,4 +115,25 @@ if (-not $SkipTests) {
         & $DefExe
         if ($LASTEXITCODE -ne 0) { throw "Test failed: sb2020_deflicker_test" }
     }
+
+    $ThrowsExe = Join-Path $Build 'sb2020_throws_test.exe'
+    Write-Host "[test] Building & running sb2020_throws_test"
+    & $Clang -O2 -Wall -Wextra "-I$Repo\mods" (Join-Path $Repo 'tests\throws_test.c') (Join-Path $Repo 'mods\throws_logic.c') -o $ThrowsExe
+    if ($LASTEXITCODE -ne 0) { throw "Build failed: sb2020_throws_test" }
+    & $ThrowsExe
+    if ($LASTEXITCODE -ne 0) { throw "Test failed: sb2020_throws_test" }
+
+    $SwitchExe = Join-Path $Build 'sb2020_switcher_test.exe'
+    Write-Host "[test] Building & running sb2020_switcher_test"
+    & $Clang -O2 -Wall -Wextra "-I$Repo\mods" (Join-Path $Repo 'tests\switcher_test.c') (Join-Path $Repo 'mods\switcher_logic.c') -o $SwitchExe
+    if ($LASTEXITCODE -ne 0) { throw "Build failed: sb2020_switcher_test" }
+    & $SwitchExe
+    if ($LASTEXITCODE -ne 0) { throw "Test failed: sb2020_switcher_test" }
+
+    $RadarExe = Join-Path $Build 'sb2020_radar_test.exe'
+    Write-Host "[test] Building & running sb2020_radar_test"
+    & $Clang -O2 -Wall -Wextra "-I$Repo\src" (Join-Path $Repo 'tests\radar_test.c') (Join-Path $Repo 'src\radar_logic.c') -lm -o $RadarExe
+    if ($LASTEXITCODE -ne 0) { throw "Build failed: sb2020_radar_test" }
+    & $RadarExe
+    if ($LASTEXITCODE -ne 0) { throw "Test failed: sb2020_radar_test" }
 }

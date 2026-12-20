@@ -9,12 +9,13 @@
 #include <SDL3/SDL.h>
 #include <neogeorecomp/neogeo.h>
 
-enum { ACT_UP, ACT_DOWN, ACT_LEFT, ACT_RIGHT, ACT_A, ACT_B, ACT_C, ACT_D, ACT_START, ACT_SELECT, ACT_COUNT };
+enum { ACT_UP, ACT_DOWN, ACT_LEFT, ACT_RIGHT, ACT_A, ACT_B, ACT_C, ACT_D, ACT_START, ACT_SELECT, ACT_SWITCH, ACT_COUNT };
 #define INPUT_MAX_BINDS 4
 
 void        input_init(void);                      /* bindings from settings; opens pads already there */
 void        input_event(const SDL_Event *e);       /* hot-plug, and which device was used last */
 void        input_read(ng_input_t *in);
+int         input_switch_edge(int player);         /* 1 on rising edge of ACT_SWITCH */
 void        input_shutdown(void);
 
 const char *input_action_name(int act);

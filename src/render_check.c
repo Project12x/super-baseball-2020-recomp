@@ -22,6 +22,7 @@
  * 0.5, 0.75) as FILE-0.png .. FILE-3.png.
  */
 #include "render_check.h"
+#include "radar.h"
 #include "render.h"
 #include "motion.h"
 #include <SDL3/SDL.h>
@@ -37,6 +38,12 @@ static int s_ndf_shots;
 static long s_raw_from = -1, s_raw_to = -1;
 static int s_raw_mode; /* 0 = before, 1 = after, 2 = split */
 static FILE *s_raw_fp;
+static struct { long frame; const char *prefix; } s_sp_shots[32];
+static int s_nsp_shots;
+static long s_sp_raw_from = -1, s_sp_raw_to = -1;
+static int s_sp_raw_mode; /* 0 = before (no radar), 1 = after (with radar), 2 = split */
+static int s_sp_radar;
+static FILE *s_sp_raw_fp;
 static int s_check_line_on;
 static long s_frames, s_bad_frames, s_bad_pixels, s_first_bad = -1, s_torn;
 static long s_shrunk_frames, s_shrunk_max, s_shrunk_max_frame = -1;
@@ -136,6 +143,58 @@ static void observe(long frame, const uint32_t *fb, void *user) {
                     memcpy(split + (size_t)y * 1280 + 640, pic_b + (size_t)y * 640, 640 * 4);
                 }
                 fwrite(split, 4, 1280 * 448, s_raw_fp);
+            }
+        }
+        if (!s_check_line_on && !s_bench_scale && s_shot_frame < 0 && s_motion_shot_frame < 0 && !s_nsp_shots && !s_sp_raw_fp) return;
+    }
+    if (s_nsp_shots || s_sp_raw_fp) {
+        if (!s_ndf_shots && !s_raw_fp) render_deflicker_push(f);
+        static uint32_t sp_a[640 * 448], sp_b[640 * 448], sp_split[1280 * 448];
+        render_opts_t o1 = { 2, RENDER_SHRINK_TRUE, 0, 1 };
+        int need_shot = 0;
+        for (int i = 0; i < s_nsp_shots; i++) if (frame == s_sp_shots[i].frame) need_shot = 1;
+        int need_raw = s_sp_raw_fp && frame >= s_sp_raw_from && frame <= s_sp_raw_to;
+        if (need_shot || need_raw) {
+            radar_state_t rs;
+            memset(&rs, 0, sizeof(rs));
+            radar_snapshot(&rs);
+            if (need_shot) {
+                render_frame(f, &o1, sp_a, 640);
+                memcpy(sp_b, sp_a, sizeof(sp_a));
+                if (rs.active) radar_draw(sp_b, 640, 2, &rs);
+                for (int i = 0; i < s_nsp_shots; i++) {
+                    if (frame != s_sp_shots[i].frame) continue;
+                    char p[1200];
+                    if (s_sp_radar) {
+                        snprintf(p, sizeof(p), "%s-f%ld.png", s_sp_shots[i].prefix, frame);
+                        save(p, sp_b, 640, 448);
+                    } else {
+                        snprintf(p, sizeof(p), "%s-f%ld-before.png", s_sp_shots[i].prefix, frame);
+                        save(p, sp_a, 640, 448);
+                        snprintf(p, sizeof(p), "%s-f%ld-after.png", s_sp_shots[i].prefix, frame);
+                        save(p, sp_b, 640, 448);
+                    }
+                    fprintf(stderr, "[sprint] shot frame %ld (radar_active=%d ctrl=%d) -> %s\n",
+                            frame, rs.active, rs.controlled_idx, s_sp_shots[i].prefix);
+                }
+            }
+            if (need_raw) {
+                render_frame(f, &o1, sp_a, 640);
+                if (s_sp_raw_mode == 0) {
+                    if (s_sp_radar && rs.active) radar_draw(sp_a, 640, 2, &rs);
+                    fwrite(sp_a, 4, 640 * 448, s_sp_raw_fp);
+                } else if (s_sp_raw_mode == 1) {
+                    if (rs.active) radar_draw(sp_a, 640, 2, &rs);
+                    fwrite(sp_a, 4, 640 * 448, s_sp_raw_fp);
+                } else {
+                    memcpy(sp_b, sp_a, sizeof(sp_a));
+                    if (rs.active) radar_draw(sp_b, 640, 2, &rs);
+                    for (int y = 0; y < 448; y++) {
+                        memcpy(sp_split + (size_t)y * 1280, sp_a + (size_t)y * 640, 640 * 4);
+                        memcpy(sp_split + (size_t)y * 1280 + 640, sp_b + (size_t)y * 640, 640 * 4);
+                    }
+                    fwrite(sp_split, 4, 1280 * 448, s_sp_raw_fp);
+                }
             }
         }
         if (!s_check_line_on && !s_bench_scale && s_shot_frame < 0 && s_motion_shot_frame < 0) return;
@@ -265,6 +324,27 @@ int render_check_args(int *argc, char **argv) {
             }
             continue;
         }
+        if (!strcmp(argv[i], "--radar")) { s_sp_radar = 1; continue; }
+        if (!strcmp(argv[i], "--sprint-shot") && i + 1 < *argc && strchr(argv[i + 1], ':') && s_nsp_shots < 32) {
+            on = 1;
+            const char *arg = argv[++i];
+            s_sp_shots[s_nsp_shots].frame = atol(arg);
+            s_sp_shots[s_nsp_shots].prefix = strchr(arg, ':') + 1;
+            s_nsp_shots++;
+            continue;
+        }
+        if (!strcmp(argv[i], "--sprint-raw") && i + 1 < *argc) {
+            const char *arg = argv[++i];
+            const char *c1 = strchr(arg, ':');
+            const char *c2 = c1 ? strchr(c1 + 1, ':') : NULL;
+            if (c1 && c2 && sscanf(arg, "%ld-%ld", &s_sp_raw_from, &s_sp_raw_to) == 2) {
+                s_sp_raw_mode = !strncmp(c1 + 1, "after:", 6) ? 1 : !strncmp(c1 + 1, "split:", 6) ? 2 : 0;
+                s_sp_raw_fp = fopen(c2 + 1, "wb");
+                if (!s_sp_raw_fp) fprintf(stderr, "[sprint] cannot open %s\n", c2 + 1);
+                on = 1;
+            }
+            continue;
+        }
         argv[n++] = argv[i];
     }
     *argc = n;
@@ -288,6 +368,7 @@ void render_check_frame(long frame, const uint32_t *fb) {
 
 int render_check_report(void) {
     if (s_raw_fp) { fclose(s_raw_fp); s_raw_fp = NULL; }
+    if (s_sp_raw_fp) { fclose(s_sp_raw_fp); s_sp_raw_fp = NULL; }
     if (!s_check_line_on && !s_bench_scale) return 0;
     if (s_bench_scale) {
         fprintf(stderr, "[render] %ld frames at %dx: %.3f ms a frame\n", s_frames, s_bench_scale,

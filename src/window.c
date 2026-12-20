@@ -42,8 +42,10 @@
 #include "input.h"
 #include "menu.h"
 #include "motion.h"
+#include "radar.h"
 #include "render.h"
 #include "settings.h"
+#include "switcher.h"
 #include <SDL3/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -105,6 +107,7 @@ static void load_config(void) {
     s_cfg.shrink = pick(settings_get("shrink", NULL), k_shrink, SHRINK_COUNT, SHRINK_SMOOTH);
     s_cfg.transparency = pick(settings_get("transparency", NULL), k_transparency, TRANSPARENCY_COUNT, TRANSPARENCY_SMOOTH);
     s_cfg.motion = pick(settings_get("motion", NULL), k_motion, MOTION_COUNT, MOTION_SMOOTH);
+    s_cfg.radar = settings_get_int("fielding_radar", 1, 0, 1);
     s_cfg.language = pick(settings_get("language", NULL), k_language, LANG_COUNT, LANG_ENGLISH);
     s_cfg.integer = settings_get_int("integer_scale", 0, 0, 1);
     s_cfg.pacing = pick(settings_get("pacing", NULL), k_pacing, PACE_COUNT, PACE_ORIGINAL);
@@ -122,6 +125,7 @@ static void save_config(void) {
     settings_set("shrink", k_shrink[s_cfg.shrink]);
     settings_set("transparency", k_transparency[s_cfg.transparency]);
     settings_set("motion", k_motion[s_cfg.motion]);
+    settings_set_int("fielding_radar", s_cfg.radar);
     settings_set("language", k_language[s_cfg.language]);
     settings_set_int("integer_scale", s_cfg.integer);
     settings_set("pacing", k_pacing[s_cfg.pacing]);
@@ -243,6 +247,18 @@ static void make_picture_now(void) {
     if (scale > RENDER_MAX_SCALE) scale = RENDER_MAX_SCALE;
     if (scale < (crt ? 2 : 1)) scale = crt ? 2 : 1;
     if (s_cfg.resolution == RES_ORIGINAL && !crt && s_cfg.filter != FILTER_EDGES) {
+        if (s_cfg.radar) {
+            radar_state_t rs;
+            radar_snapshot(&rs);
+            if (rs.active) {
+                static uint32_t rbuf[GAME_W * GAME_H];
+                memcpy(rbuf, s_last_fb, sizeof(rbuf));
+                radar_draw(rbuf, GAME_W, 1, &rs);
+                SDL_UpdateTexture(s_tex, NULL, rbuf, GAME_W * 4);
+                s_cur = s_tex;
+                return;
+            }
+        }
         SDL_UpdateTexture(s_tex, NULL, s_last_fb, GAME_W * 4);
         s_cur = s_tex;
         return;
@@ -278,6 +294,11 @@ static void make_picture_now(void) {
         render_scale2x(two, GAME_W * 2, GAME_H * 2, GAME_W * 2, (uint32_t *)pixels, pitch / 4);
     } else if (s_cfg.resolution == RES_ORIGINAL) render_from_fb(s_last_fb, &o, (uint32_t *)pixels, pitch / 4);
     else render_frame(ng_video_frame(), &o, (uint32_t *)pixels, pitch / 4);
+    if (s_cfg.radar) {
+        radar_state_t rs;
+        radar_snapshot(&rs);
+        if (rs.active) radar_draw((uint32_t *)pixels, pitch / 4, scale, &rs);
+    }
     SDL_UnlockTexture(s_hi);
     s_cur = s_hi;
 }
@@ -668,6 +689,9 @@ static bool win_frame(const uint32_t *fb, ng_input_t *in) {
         static const ng_input_t none;
         if (memcmp(&mine, &none, sizeof(mine))) memset(&mine, 0, sizeof(mine));
         else s_block_input = 0;
+    } else {
+        if (input_switch_edge(0)) switcher_trigger(0);
+        if (input_switch_edge(1)) switcher_trigger(1);
     }
     in->p1 |= mine.p1; in->p2 |= mine.p2;
     in->start1 |= mine.start1; in->start2 |= mine.start2;

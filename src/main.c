@@ -22,6 +22,8 @@
 #include "render_check.h"
 #include "season.h"
 #include "settings.h"
+#include "switcher.h"
+#include "throws.h"
 #include "window.h"
 
 #ifdef SB2020_RECOMPILED
@@ -92,6 +94,8 @@ static void frame_observer(long frame, const uint32_t *fb, void *user) {
     explore_observe(frame);
     achievements_frame(frame);
     coverage_frame(frame);
+    throws_frame(frame);
+    switcher_frame(frame);
 }
 
 /* An unlock's pop-up, unless the player turned them off */
@@ -117,12 +121,19 @@ int main(int argc, char **argv) {
                "  --motion-shot FRAME:FILE  in-between frames before FRAME at 4x, as FILE-0..3.png\n"
                "  --deflicker-shot FRAME:PREFIX  before/after 2x PNGs at FRAME and FRAME+1\n"
                "  --deflicker-raw FROM-TO:MODE:FILE  raw 2x BGRA frames (before|after|split)\n"
+               "  --sprint-shot FRAME:PREFIX  2x PNGs at FRAME (adds radar when --radar is set)\n"
+               "  --sprint-raw FROM-TO:MODE:FILE  raw 2x BGRA frames (before|after|split)\n"
+               "  --radar               (headless) draw fielding radar & edge markers in sprint captures\n"
                "  --achievements-json   print the achievements list RecompLauncher hosts, and quit\n"
                "  --ach-log             (headless) each game event the achievements see\n"
                "  --ach-human SIDE      (headless) count side 0 (visitors) or 1 (home) as the player's\n"
                "  --ach-store FILE      (headless) keep the unlocks in FILE\n"
                "  --cover-fix           (headless) infield coverage by our rules (mods/infield-coverage.md)\n"
-               "  --cover-log           (headless) each batted ball: the fielders' jobs and what they do\n\n");
+               "  --cover-log           (headless) each batted ball: the fielders' jobs and what they do\n"
+               "  --throw-fix           (headless) block unintended throw interceptions\n"
+               "  --throw-log           (headless) log throw launches and catch checks\n"
+               "  --switch-fix          (headless) manual fielder switching (defense C / ACT_SWITCH)\n"
+               "  --switch-log          (headless) log manual fielder switches\n\n");
         fflush(stdout);
         return run(n, args);
     }
@@ -131,11 +142,15 @@ int main(int argc, char **argv) {
     explore_args(&n, args);
     achievements_args(&n, args);
     coverage_args(&n, args);
+    throws_args(&n, args);
+    switcher_args(&n, args);
     ng_set_frame_observer(frame_observer, NULL);
     if (has(n, args, "--headless")) {
         achievements_init(NULL, NULL);
         season_init();
         coverage_init(0, 0);
+        throws_init(0, 0);
+        switcher_init(0, 0);
         int rc = run(n, args);
         achievements_end();
         explore_end();
@@ -190,6 +205,8 @@ int main(int argc, char **argv) {
     achievements_init(store, achievement_toast);
     season_init();
     coverage_init(settings_get_int("fix_infield_coverage", 0, 0, 1), 1);
+    throws_init(settings_get_int("fix_throws", 0, 0, 1), 1);
+    switcher_init(settings_get_int("fix_fielder_switch", 0, 0, 1), 1);
     ng_set_window(window_get());
     int rc = run(n, args);
     achievements_end();

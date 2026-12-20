@@ -66,6 +66,39 @@
       "defaults": { "fix_infield_coverage": "0" }
     },
     {
+      "id": "fix_throws",
+      "label": "Throw Interceptions",
+      "group": "Gameplay",
+      "help": "Fixed prevents stray fielders (such as the pitcher) from snatching throws meant for another base. Original is the game's own behavior.",
+      "choices": [
+        { "label": "Original", "set": { "fix_throws": "0" } },
+        { "label": "Fixed", "set": { "fix_throws": "1" } }
+      ],
+      "defaults": { "fix_throws": "0" }
+    },
+    {
+      "id": "fix_fielder_switch",
+      "label": "Fielder Switching",
+      "group": "Gameplay",
+      "help": "On lets you press Switch Fielder (Tab / L1 / R1) or C on defense to cycle control to the next-nearest fielder.",
+      "choices": [
+        { "label": "Original", "set": { "fix_fielder_switch": "0" } },
+        { "label": "On", "set": { "fix_fielder_switch": "1" } }
+      ],
+      "defaults": { "fix_fielder_switch": "0" }
+    },
+    {
+      "id": "fielding_radar",
+      "label": "Fielding Radar",
+      "group": "Gameplay",
+      "help": "Shows a minimap of all fielders, runners, ball, landing spot and camera view during fielding, plus edge arrows toward off-screen fielders.",
+      "choices": [
+        { "label": "On", "set": { "fielding_radar": "1" } },
+        { "label": "Off", "set": { "fielding_radar": "0" } }
+      ],
+      "defaults": { "fielding_radar": "1" }
+    },
+    {
       "id": "fullscreen",
       "label": "Window Mode",
       "group": "Display",
