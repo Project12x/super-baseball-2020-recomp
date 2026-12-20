@@ -5,11 +5,13 @@
 #define RADAR_GAME_W 320
 #define RADAR_GAME_H 224
 
-/* Top-right panel in 320x224 space, matching the top-left Scoreboard (y=8..87, h=80). */
-#define RADAR_X 236
-#define RADAR_Y 8
-#define RADAR_W 76
-#define RADAR_H 80
+/* Native floating base diamond center (0x04B34A) in 320x224 space, and anchored field map bounds. */
+#define RADAR_DIAMOND_CX 264
+#define RADAR_DIAMOND_CY 112
+#define RADAR_X 210
+#define RADAR_Y 48
+#define RADAR_W 108
+#define RADAR_H 82
 
 /* Field coordinate bounds mapped into the inner radar rectangle. */
 #define RADAR_FIELD_X_MIN 0x0080

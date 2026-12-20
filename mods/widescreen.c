@@ -3,7 +3,6 @@
  * Uses 4 verified dispatch hooks: $00B046, $00B04E, $00B2A2, $000AAC. */
 #include "widescreen.h"
 #include "widescreen_logic.h"
-#include "radar.h"
 #include <neogeorecomp/bus.h>
 #include <neogeorecomp/cpu.h>
 #include <neogeorecomp/neogeo.h>
@@ -152,32 +151,9 @@ static void fill_plane_wings(const plane_info_t *p, uint16_t cam_x, uint16_t cam
     }
 }
 
-static void hide_floating_diamond_in_queue(void) {
-    uint16_t prev = 0;
-    uint16_t cur = ng_r16(QUEUE_BASE + 2u);
-    for (int step = 0; step < 256; step++) {
-        if (cur == 0x0014u || cur == 0u || cur >= 0x0C60u) break;
-        uint16_t nxt  = ng_r16(QUEUE_BASE + (uint32_t)cur + 2u);
-        uint16_t prio = ng_r16(QUEUE_BASE + (uint32_t)cur + 0u);
-        uint32_t a3   = ng_r32(QUEUE_BASE + (uint32_t)cur + 10u);
-        int is_diamond = (prio == 0x6000u && a3 == 0x04B34Au) ||
-                         (prio == 0x6001u && (a3 == 0x04B38Au || a3 == 0x04B394u ||
-                                              a3 == 0x04B39Eu || a3 == 0x04B3A8u));
-        if (is_diamond) {
-            ng_w16(QUEUE_BASE + (uint32_t)prev + 2u, nxt);
-        } else {
-            prev = cur;
-        }
-        cur = nxt;
-    }
-}
-
 static void hook_post_scroll(uint32_t addr, void *user) {
     (void)addr; (void)user;
     s_hud_mask = 0;
-    if (radar_enabled() && radar_is_active_now()) {
-        hide_floating_diamond_in_queue();
-    }
     if (!widescreen_scene_wide()) return;
 
     uint8_t df = ng_r8(DRAW_FLAGS);

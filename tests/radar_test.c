@@ -1,4 +1,4 @@
-/* radar_test.c — unit tests for src/radar_logic.c */
+/* radar_test.c — unit tests for src/radar_logic.c (diamond-anchored field map) */
 #include "radar_logic.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,23 +15,31 @@ static void check(int cond, const char *name) {
 }
 
 int main(void) {
-    /* 1. Radar mapping stays inside the inner panel and preserves orientation. */
+    /* 1. Anchored projection hits exact native 0x04B34A base bags and bounds outfield walls. */
     {
-        int hx, hy, bx2, by2, fx1, fy1, fx3, fy3;
+        int hx, hy, bx1, by1, bx2, by2, bx3, by3;
         radar_map_point(0x700, 0xF00, &hx, &hy);
+        radar_map_point(0x900, 0xD00, &bx1, &by1);
         radar_map_point(0x700, 0xB00, &bx2, &by2);
-        radar_map_point(0x900, 0xD00, &fx1, &fy1);
-        radar_map_point(0x500, 0xD00, &fx3, &fy3);
-        check(hx >= RADAR_X + 4 && hx <= RADAR_X + RADAR_W - 5, "home X inside radar");
-        check(hy >= RADAR_Y + 4 && hy <= RADAR_Y + RADAR_H - 5, "home Y inside radar");
-        check(by2 < hy, "2B above home");
-        check(fx1 > hx && fx3 < hx, "1B right of home, 3B left of home");
-        check(fy1 == fy3, "1B and 3B aligned vertically");
+        radar_map_point(0x500, 0xD00, &bx3, &by3);
+        check(hx == 264 && hy == 124, "Home anchored at (264, 124)");
+        check(bx1 == 290 && by1 == 112, "1B anchored at (290, 112)");
+        check(bx2 == 264 && by2 == 100, "2B anchored at (264, 100)");
+        check(bx3 == 238 && by3 == 112, "3B anchored at (238, 112)");
+
+        int lfx, lfy, cfx, cfy, rfx, rfy;
+        radar_map_point(0x140, 0x940, &lfx, &lfy);
+        radar_map_point(0x700, 0x300, &cfx, &cfy);
+        radar_map_point(0xCC0, 0x940, &rfx, &rfy);
+        check(lfx >= RADAR_X + 2 && lfx < bx3, "LF pole inside left bound");
+        check(rfx <= RADAR_X + RADAR_W - 3 && rfx > bx1, "RF pole inside right bound");
+        check(cfx == 264 && cfy == 52, "CF wall centered at (264, 52)");
+        check(cfy >= RADAR_Y + 2 && lfy == rfy, "outfield poles symmetric and inside top bound");
 
         /* Clamping out-of-bounds long balls. */
         int cx, cy;
         radar_map_point(-0x500, 0x2000, &cx, &cy);
-        check(cx == RADAR_X + 4 && cy == RADAR_Y + RADAR_H - 5, "out-of-bounds clamped cleanly");
+        check(cx == RADAR_X + 2 && cy == RADAR_Y + RADAR_H - 3, "out-of-bounds clamped cleanly");
     }
 
     /* 2. Screen projection formula matches verified game formula. */
@@ -41,19 +49,21 @@ int main(void) {
         check(sx == 122 && sy == 278, "screen projection matches empirical pitcher coords");
     }
 
-    /* 3. Edge markers: on-screen returns 0; off-screen avoids scoreboard & radar boxes. */
+    /* 3. Edge markers: on-screen returns 0; off-screen avoids scoreboard & anchored field map. */
     {
         int ex, ey;
         float dx, dy;
         check(radar_edge_marker(160, 112, &ex, &ey, &dx, &dy) == 0, "center is on-screen");
-        check(radar_edge_marker(800, 112, &ex, &ey, &dx, &dy) == 1 && ex == 312 && dx > 0.9f, "right off-screen marker");
+        check(radar_edge_marker(800, 180, &ex, &ey, &dx, &dy) == 1 && ex == 312 && dx > 0.9f,
+              "right off-screen marker below diamond");
+        check(radar_edge_marker(800, 112, &ex, &ey, &dx, &dy) == 1 &&
+              !(ex >= 210 && ex <= 318 && ey >= 44 && ey <= 134),
+              "right off-screen marker avoids anchored field map");
         check(radar_edge_marker(-300, -200, &ex, &ey, &dx, &dy) == 1 && !(ex >= 8 && ex < 76 && ey < 92),
               "top-left marker avoids scoreboard");
-        check(radar_edge_marker(600, -200, &ex, &ey, &dx, &dy) == 1 && !(ex >= RADAR_X - 4 && ey < RADAR_Y + RADAR_H + 4),
-              "top-right marker avoids radar");
     }
 
-    /* 4. radar_draw() renders pixels inside radar box & off-screen arrow, and is no-op when inactive. */
+    /* 4. radar_draw() renders outfield extension while keeping native diamond interior untouched. */
     {
         static uint32_t buf[640 * 448];
         memset(buf, 0, sizeof(buf));
@@ -83,32 +93,32 @@ int main(void) {
         st.runners[0].active = 1; st.runners[0].x = 0x820; st.runners[0].y = 0xDD0;
 
         radar_draw(buf, 640, 2, &st);
-        int inside_radar = 0, outside_radar = 0;
+        int inside_map = 0, outside_map = 0;
+        int has_white = 0, has_black = 0, has_tint = 0;
         for (int y = 0; y < 448; y++) {
             for (int x = 0; x < 640; x++) {
-                if (!buf[y * 640 + x]) continue;
+                uint32_t c = buf[y * 640 + x];
+                if (!c) continue;
                 int in_box = (x >= RADAR_X * 2 && x < (RADAR_X + RADAR_W) * 2 &&
                               y >= RADAR_Y * 2 && y < (RADAR_Y + RADAR_H) * 2);
-                if (in_box) inside_radar++;
-                else outside_radar++;
+                if (in_box) {
+                    inside_map++;
+                    if (c == 0xFFFFFFFFu) has_white = 1;
+                    if (c == 0xFF040404u) has_black = 1;
+                    if (c == 0xFF041107u || c == 0xFF020B05u) has_tint = 1;
+                } else {
+                    outside_map++;
+                }
             }
         }
-        check(inside_radar > 1000, "radar box rendered at 2x");
-        check(outside_radar > 20, "off-screen arrows rendered outside radar box");
-        /* Confirm native Neo Geo HUD panel red border & blue interior colors exist. */
-        int has_red = 0, has_blue = 0, has_turf = 0;
-        for (int y = RADAR_Y * 2; y < (RADAR_Y + RADAR_H) * 2; y++) {
-            for (int x = RADAR_X * 2; x < (RADAR_X + RADAR_W) * 2; x++) {
-                uint32_t c = buf[y * 640 + x];
-                if (c == 0xFFFF0404u) has_red = 1;
-                if (c == 0xFF0404FFu) has_blue = 1;
-                if (c == 0xFF04C644u) has_turf = 1;
-            }
-        }
-        check(has_red && has_blue && has_turf, "native Neo Geo HUD red border, blue grid, and green turf present");
+        check(inside_map > 1000, "anchored field map rendered at 2x");
+        check(outside_map > 20, "off-screen arrows rendered outside field map");
+        check(has_white && has_black && has_tint, "white wall arc, black outline and translucent outfield tint present");
+        /* Clear pixel along native 3B-Home path must stay untouched (0). */
+        check(buf[117 * 2 * 640 + (264 - 13) * 2] == 0, "native diamond interior pixel left untouched");
     }
 
-    /* 5. Widescreen Centered vs Anchored placement checks. */
+    /* 5. Widescreen Centered (cx=317) vs Anchored (cx=370) CF wall alignment checks. */
     {
         static uint32_t wbuf[852 * 448];
         radar_state_t st;
@@ -119,14 +129,14 @@ int main(void) {
         st.hud_anchored = 0;
         memset(wbuf, 0, sizeof(wbuf));
         radar_draw(wbuf, 852, 2, &st);
-        check(wbuf[(RADAR_Y + 1) * 2 * 852 + (RADAR_X + 53 + 2) * 2] == 0xFFFF0404u,
-              "16:9 centered field map aligns at RADAR_X + 53");
+        check(wbuf[52 * 2 * 852 + 317 * 2] == 0xFFFFFFFFu,
+              "16:9 centered CF wall aligns at (317, 52)");
 
         st.hud_anchored = 1;
         memset(wbuf, 0, sizeof(wbuf));
         radar_draw(wbuf, 852, 2, &st);
-        check(wbuf[(RADAR_Y + 1) * 2 * 852 + (426 - RADAR_W - 8 + 2) * 2] == 0xFFFF0404u,
-              "16:9 anchored field map aligns at right corner");
+        check(wbuf[52 * 2 * 852 + 370 * 2] == 0xFFFFFFFFu,
+              "16:9 anchored CF wall aligns at (370, 52)");
     }
 
     printf("[radar_test] %d checks, %d failed\n", g_checks, g_fails);

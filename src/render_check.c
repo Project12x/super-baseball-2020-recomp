@@ -356,7 +356,7 @@ int render_check_args(int *argc, char **argv) {
             }
             continue;
         }
-        if (!strcmp(argv[i], "--radar")) { s_sp_radar = 1; radar_set_enabled(1); continue; }
+        if (!strcmp(argv[i], "--radar")) { s_sp_radar = 1; continue; }
         if (!strcmp(argv[i], "--sprint-shot") && i + 1 < *argc && strchr(argv[i + 1], ':') && s_nsp_shots < 32) {
             on = 1;
             const char *arg = argv[++i];

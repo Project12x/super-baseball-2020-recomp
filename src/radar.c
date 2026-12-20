@@ -23,28 +23,7 @@
 #define VISITORS   0x1043C0u
 #define HOME       0x1043C4u
 
-static int s_radar_enabled;
-
 static int valid_ptr(uint32_t p) { return p >= 0x100000u && p < 0x10FE00u; }
-
-void radar_set_enabled(int on) { s_radar_enabled = on ? 1 : 0; }
-int  radar_enabled(void) { return s_radar_enabled; }
-
-int radar_is_active_now(void) {
-    uint32_t task = ng_r32(GAME_TASK);
-    if (!valid_ptr(task)) return 0;
-    if (!(ng_r8(VIEW_FLAGS) & 0x40u)) return 0;
-    if (!(ng_r8(DRAW_FLAGS) & 0x20u)) return 0;
-    uint32_t ball = ng_r32(BALL);
-    if (!valid_ptr(ball)) return 0;
-    uint16_t kind = ng_r16(BALL_KIND);
-    uint32_t holder = ng_r32(HOLDER);
-    if (kind != 1u && kind != 2u && holder == 0) return 0;
-    for (int i = 0; i < 9; i++) {
-        if (!valid_ptr(ng_r32(FIELDERS + 4u * (uint32_t)i))) return 0;
-    }
-    return 1;
-}
 
 static int64_t dist2(int16_t x0, int16_t y0, int16_t x1, int16_t y1) {
     int64_t dx = (int64_t)x0 - (int64_t)x1;
