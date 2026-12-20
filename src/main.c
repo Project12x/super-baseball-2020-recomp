@@ -13,13 +13,17 @@
 #include <stdlib.h>
 #include <string.h>
 #include "achievements.h"
+#include "camera.h"
 #include "coverage.h"
 #include "disc.h"
 #include "game.h"
+#include "groundrule.h"
 #include "log_file.h"
+#include "matchup.h"
 #include "menu.h"
 #include "explore.h"
 #include "render_check.h"
+#include "scoreboard.h"
 #include "season.h"
 #include "settings.h"
 #include "switcher.h"
@@ -96,6 +100,8 @@ static void frame_observer(long frame, const uint32_t *fb, void *user) {
     coverage_frame(frame);
     throws_frame(frame);
     switcher_frame(frame);
+    camera_frame(frame);
+    groundrule_frame(frame);
 }
 
 /* An unlock's pop-up, unless the player turned them off */
@@ -133,7 +139,15 @@ int main(int argc, char **argv) {
                "  --throw-fix           (headless) block unintended throw interceptions\n"
                "  --throw-log           (headless) log throw launches and catch checks\n"
                "  --switch-fix          (headless) manual fielder switching (defense C / ACT_SWITCH)\n"
-               "  --switch-log          (headless) log manual fielder switches\n\n");
+               "  --switch-log          (headless) log manual fielder switches\n"
+               "  --camera-fix          (headless) fielding camera look-ahead toward landing spot\n"
+               "  --camera-log          (headless) log fielding camera look-ahead steps\n"
+               "  --groundrule-fix      (headless) award ground-rule double for ball stuck in stands\n"
+               "  --groundrule-log      (headless) log ground-rule double triggers\n"
+               "  --score3-fix          (headless) 3-digit scoreboard and remove 99-run clamp\n"
+               "  --score3-log          (headless) log scoring and HUD draws above 99\n"
+               "  --crossleague-fix     (headless) allow cross-league 1P vs 2P exhibition matchups\n"
+               "  --crossleague-log     (headless) log cross-league team selection\n\n");
         fflush(stdout);
         return run(n, args);
     }
@@ -144,6 +158,10 @@ int main(int argc, char **argv) {
     coverage_args(&n, args);
     throws_args(&n, args);
     switcher_args(&n, args);
+    camera_args(&n, args);
+    groundrule_args(&n, args);
+    scoreboard_args(&n, args);
+    matchup_args(&n, args);
     ng_set_frame_observer(frame_observer, NULL);
     if (has(n, args, "--headless")) {
         achievements_init(NULL, NULL);
@@ -151,6 +169,10 @@ int main(int argc, char **argv) {
         coverage_init(0, 0);
         throws_init(0, 0);
         switcher_init(0, 0);
+        camera_init();
+        groundrule_init();
+        scoreboard_init();
+        matchup_init();
         int rc = run(n, args);
         achievements_end();
         explore_end();
@@ -207,6 +229,14 @@ int main(int argc, char **argv) {
     coverage_init(settings_get_int("fix_infield_coverage", 0, 0, 1), 1);
     throws_init(settings_get_int("fix_throws", 0, 0, 1), 1);
     switcher_init(settings_get_int("fix_fielder_switch", 0, 0, 1), 1);
+    camera_init();
+    camera_set(settings_get_int("fix_camera_lookahead", 0, 0, 1));
+    groundrule_init();
+    groundrule_set(settings_get_int("fix_ground_rule_double", 0, 0, 1));
+    scoreboard_init();
+    scoreboard_set(settings_get_int("fix_scoreboard_3digit", 0, 0, 1));
+    matchup_init();
+    matchup_set(settings_get_int("fix_cross_league", 0, 0, 1));
     ng_set_window(window_get());
     int rc = run(n, args);
     achievements_end();

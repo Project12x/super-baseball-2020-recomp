@@ -1,9 +1,13 @@
 /* menu.c — the menu, messages and the mouse's menu button (see menu.h). */
 #include "menu.h"
+#include "camera.h"
 #include "coverage.h"
+#include "groundrule.h"
 #include "achievements.h"
 #include "input.h"
 #include "launcher.h"
+#include "matchup.h"
+#include "scoreboard.h"
 #include "settings.h"
 #include "switcher.h"
 #include "throws.h"
@@ -41,6 +45,7 @@ enum {
     I_WINDOW, I_SHAPE, I_FILTER, I_INTEGER, I_PACING, I_VSYNC, I_MUSIC, I_EFFECTS, I_DEFAULTS,
     I_RESOLUTION, I_SHRINK, I_TRANSPARENCY, I_MOTION, I_LANGUAGE, I_ACHIEVEMENTS, I_POPUPS, I_HOWTO,
     I_GAMEPLAY, I_FIELDING, I_THROWS, I_SWITCH, I_RADAR,
+    I_CAMERA, I_GROUNDRULE, I_SCORE3, I_MATCHUP,
     I_BIND0 = 100, I_ACH0 = 200, I_INFO0 = 300
 };
 
@@ -172,8 +177,8 @@ static void build(void) {
         snprintf(add(K_CHOICE, I_LANGUAGE, "Language",
                      "The game's own text: English, as on overseas consoles, or the original Japanese. From the next screen.")->value,
                  160, "%s", c->language == LANG_JAPANESE ? "Japanese" : "English");
-        add(K_PAGE, I_GAMEPLAY, "Gameplay", "Infield coverage, throw interceptions, manual fielder switching "
-                                            "and the fielding radar.");
+        add(K_PAGE, I_GAMEPLAY, "Gameplay", "Fielding, camera, ground-rule double, 3-digit scoreboard "
+                                            "and cross-league exhibition.");
         add(K_ACTION, I_QUIT, "Quit Game", "Saves the settings and the memory card, and quits.");
         break;
     case P_GAMEPLAY:
@@ -197,6 +202,26 @@ static void build(void) {
                      "during fielding, plus screen-edge arrows toward off-screen fielders." :
                      "Hidden. No overlay is drawn during fielding play.")->value,
                  160, "%s", c->radar ? "On" : "Off");
+        snprintf(add(K_CHOICE, I_CAMERA, "Fielding camera", camera_on() ?
+                     "Smoothly looks ahead toward the predicted landing spot while a batted ball is in flight, "
+                     "bringing outfielders onto the screen sooner while keeping the ball visible." :
+                     "Original: locks directly onto the ball's position.")->value,
+                 160, "%s", camera_on() ? "Look-ahead" : "Original");
+        snprintf(add(K_CHOICE, I_GROUNDRULE, "Stands ball rule", groundrule_on() ?
+                     "Awards a clean dead-ball ground-rule double when a fair ball gets stuck in the stands "
+                     "(batter to 2B, runners advance two bases)." :
+                     "Original: a ball stuck in the stands stays live.")->value,
+                 160, "%s", groundrule_on() ? "Ground-rule double" : "Original");
+        snprintf(add(K_CHOICE, I_SCORE3, "3-digit scoreboard", scoreboard_on() ?
+                     "Allows scores up to 255 without clamping at 99 or ending the game early, and displays "
+                     "all 3 digits on the HUD and score box." :
+                     "Original: clamps at 99 and wraps/stops early above 99.")->value,
+                 160, "%s", scoreboard_on() ? "Up to 255" : "Original");
+        snprintf(add(K_CHOICE, I_MATCHUP, "Cross-league", matchup_on() ?
+                     "In 1P vs 2P exhibition games, press UP/DOWN on team select to toggle between League 1 "
+                     "and League 2 for any of the 12 teams. 1P League stays unchanged." :
+                     "Original: teams from different leagues only meet in the World Series.")->value,
+                 160, "%s", matchup_on() ? "Any two teams" : "Original");
         add(K_ACTION, I_BACK, "Back", "");
         break;
     case P_DISPLAY: {
@@ -404,6 +429,30 @@ static void change(int dir) {
     case I_RADAR:
         c->radar = !c->radar;
         break;
+    case I_CAMERA:
+        camera_set(!camera_on());
+        settings_set_int("fix_camera_lookahead", camera_on());
+        settings_save();
+        build();
+        return;
+    case I_GROUNDRULE:
+        groundrule_set(!groundrule_on());
+        settings_set_int("fix_ground_rule_double", groundrule_on());
+        settings_save();
+        build();
+        return;
+    case I_SCORE3:
+        scoreboard_set(!scoreboard_on());
+        settings_set_int("fix_scoreboard_3digit", scoreboard_on());
+        settings_save();
+        build();
+        return;
+    case I_MATCHUP:
+        matchup_set(!matchup_on());
+        settings_set_int("fix_cross_league", matchup_on());
+        settings_save();
+        build();
+        return;
     case I_DEFAULTS:
         if (!dir) { input_defaults(s_page - P_CONTROLS1); settings_save(); menu_toast("Controls reset"); build(); }
         return;

@@ -99,6 +99,50 @@
       "defaults": { "fielding_radar": "1" }
     },
     {
+      "id": "fix_camera_lookahead",
+      "label": "Fielding Camera",
+      "group": "Gameplay",
+      "help": "Look-ahead smoothly biases the fielding camera toward the predicted landing spot while a batted ball is in flight so outfielders appear on screen sooner.",
+      "choices": [
+        { "label": "Original", "set": { "fix_camera_lookahead": "0" } },
+        { "label": "Look-ahead", "set": { "fix_camera_lookahead": "1" } }
+      ],
+      "defaults": { "fix_camera_lookahead": "0" }
+    },
+    {
+      "id": "fix_ground_rule_double",
+      "label": "Stands Ball Rule",
+      "group": "Gameplay",
+      "help": "Ground-rule double awards a clean dead-ball double when a fair ball gets stuck in the stands instead of allowing an inside-the-park home run.",
+      "choices": [
+        { "label": "Original", "set": { "fix_ground_rule_double": "0" } },
+        { "label": "Ground-rule double", "set": { "fix_ground_rule_double": "1" } }
+      ],
+      "defaults": { "fix_ground_rule_double": "0" }
+    },
+    {
+      "id": "fix_scoreboard_3digit",
+      "label": "3-Digit Scoreboard",
+      "group": "Gameplay",
+      "help": "Up to 255 prevents scores above 99 from clamping or ending the game early, and displays all 3 digits on the HUD and score box.",
+      "choices": [
+        { "label": "Original", "set": { "fix_scoreboard_3digit": "0" } },
+        { "label": "Up to 255", "set": { "fix_scoreboard_3digit": "1" } }
+      ],
+      "defaults": { "fix_scoreboard_3digit": "0" }
+    },
+    {
+      "id": "fix_cross_league",
+      "label": "Cross-League Exhibition",
+      "group": "Gameplay",
+      "help": "Any two teams lets P1 and P2 pick from both leagues (UP/DOWN toggles league) in 1P vs 2P exhibition games. 1P League stays unchanged.",
+      "choices": [
+        { "label": "Original", "set": { "fix_cross_league": "0" } },
+        { "label": "Any two teams", "set": { "fix_cross_league": "1" } }
+      ],
+      "defaults": { "fix_cross_league": "0" }
+    },
+    {
       "id": "fullscreen",
       "label": "Window Mode",
       "group": "Display",

@@ -54,7 +54,11 @@ $GameSources = @(
     'src/achievements.c', 'src/ach_logic.c', 'src/launcher.c', 'src/season.c',
     'mods/coverage.c', 'mods/coverage_logic.c',
     'mods/throws.c', 'mods/throws_logic.c',
-    'mods/switcher.c', 'mods/switcher_logic.c'
+    'mods/switcher.c', 'mods/switcher_logic.c',
+    'mods/camera.c', 'mods/camera_logic.c',
+    'mods/groundrule.c', 'mods/groundrule_logic.c',
+    'mods/scoreboard.c', 'mods/scoreboard_logic.c',
+    'mods/matchup.c', 'mods/matchup_logic.c'
 )
 $GameObjs = @()
 foreach ($rel in $GameSources) {
@@ -136,4 +140,18 @@ if (-not $SkipTests) {
     if ($LASTEXITCODE -ne 0) { throw "Build failed: sb2020_radar_test" }
     & $RadarExe
     if ($LASTEXITCODE -ne 0) { throw "Test failed: sb2020_radar_test" }
+
+    foreach ($t in @(
+        @{ Name = 'camera';     Src = 'tests\camera_test.c';     Mod = 'mods\camera_logic.c' },
+        @{ Name = 'groundrule'; Src = 'tests\groundrule_test.c'; Mod = 'mods\groundrule_logic.c' },
+        @{ Name = 'scoreboard'; Src = 'tests\scoreboard_test.c'; Mod = 'mods\scoreboard_logic.c' },
+        @{ Name = 'matchup';    Src = 'tests\matchup_test.c';    Mod = 'mods\matchup_logic.c' }
+    )) {
+        $TExe = Join-Path $Build ("sb2020_{0}_test.exe" -f $t.Name)
+        Write-Host ("[test] Building & running sb2020_{0}_test" -f $t.Name)
+        & $Clang -O2 -Wall -Wextra "-I$Repo\mods" (Join-Path $Repo $t.Src) (Join-Path $Repo $t.Mod) -o $TExe
+        if ($LASTEXITCODE -ne 0) { throw ("Build failed: sb2020_{0}_test" -f $t.Name) }
+        & $TExe
+        if ($LASTEXITCODE -ne 0) { throw ("Test failed: sb2020_{0}_test" -f $t.Name) }
+    }
 }

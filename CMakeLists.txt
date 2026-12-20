@@ -60,7 +60,9 @@ set(GAME_SOURCES src/main.c src/window.c src/input.c src/menu.c src/settings.c s
     src/render.c src/render_check.c src/motion.c src/explore.c src/radar.c src/radar_logic.c
     src/achievements.c src/ach_logic.c src/launcher.c src/season.c
     mods/coverage.c mods/coverage_logic.c mods/throws.c mods/throws_logic.c
-    mods/switcher.c mods/switcher_logic.c)
+    mods/switcher.c mods/switcher_logic.c
+    mods/camera.c mods/camera_logic.c mods/groundrule.c mods/groundrule_logic.c
+    mods/scoreboard.c mods/scoreboard_logic.c mods/matchup.c mods/matchup_logic.c)
 
 # The runtime for the kit: the game's own sources, expecting the generated table at link time
 add_library(sb2020_runtime STATIC ${GAME_SOURCES})
@@ -183,6 +185,18 @@ add_executable(sb2020_radar_test tests/radar_test.c src/radar_logic.c)
 target_include_directories(sb2020_radar_test PRIVATE src)
 target_link_libraries(sb2020_radar_test PRIVATE m)
 add_test(NAME radar COMMAND sb2020_radar_test)
+add_executable(sb2020_camera_test tests/camera_test.c mods/camera_logic.c)
+target_include_directories(sb2020_camera_test PRIVATE mods)
+add_test(NAME camera COMMAND sb2020_camera_test)
+add_executable(sb2020_groundrule_test tests/groundrule_test.c mods/groundrule_logic.c)
+target_include_directories(sb2020_groundrule_test PRIVATE mods)
+add_test(NAME groundrule COMMAND sb2020_groundrule_test)
+add_executable(sb2020_scoreboard_test tests/scoreboard_test.c mods/scoreboard_logic.c)
+target_include_directories(sb2020_scoreboard_test PRIVATE mods)
+add_test(NAME scoreboard COMMAND sb2020_scoreboard_test)
+add_executable(sb2020_matchup_test tests/matchup_test.c mods/matchup_logic.c)
+target_include_directories(sb2020_matchup_test PRIVATE mods)
+add_test(NAME matchup COMMAND sb2020_matchup_test)
 
 if(SB2020_DISC OR SB2020_GAME_DIR)
     if(SB2020_DISC)
