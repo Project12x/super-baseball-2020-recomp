@@ -82,6 +82,8 @@ static void check(int cond, const char *msg) {
     if (!cond) { fprintf(stderr, "FAIL: %s\n", msg); g_fails++; }
 }
 
+int widescreen_on(void) { return 0; }
+
 int main(void) {
     init_mock_gfx();
     render_init(1);
@@ -91,8 +93,8 @@ int main(void) {
     static uint32_t out[320 * 224];
     static uint32_t out2[320 * 224];
     ng_video_frame_t f;
-    render_opts_t opt_off = { 1, RENDER_SHRINK_ORIGINAL, 0, 0 };
-    render_opts_t opt_on  = { 1, RENDER_SHRINK_ORIGINAL, 0, 1 };
+    render_opts_t opt_off = { 1, RENDER_SHRINK_ORIGINAL, 0, 0, 0 };
+    render_opts_t opt_on  = { 1, RENDER_SHRINK_ORIGINAL, 0, 1, 0 };
 
     /* 1. Verified shadow tiles render at 50% alpha with deflicker=1, solid black with deflicker=0. */
     render_deflicker_reset();

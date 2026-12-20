@@ -6,17 +6,19 @@
 #include "achievements.h"
 #include "input.h"
 #include "launcher.h"
+#include "lineup.h"
 #include "matchup.h"
 #include "scoreboard.h"
 #include "settings.h"
 #include "switcher.h"
 #include "throws.h"
+#include "widescreen_logic.h"
 #include "window.h"
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 
-enum { P_MAIN, P_GAMEPLAY, P_DISPLAY, P_SOUND, P_CONTROLS1, P_CONTROLS2, P_ACHIEVEMENTS, P_HOWTO };
+enum { P_MAIN, P_GAMEPLAY, P_DISPLAY, P_SOUND, P_CONTROLS1, P_CONTROLS2, P_ACHIEVEMENTS, P_HOWTO, P_LINEUP };
 enum { K_ACTION, K_PAGE, K_CHOICE, K_SLIDER, K_BIND, K_ACH, K_INFO };
 #define MAX_ITEMS 40
 #define MAX_ROWS 13                             /* shown at once; longer pages scroll */
@@ -32,6 +34,8 @@ typedef struct {
 } item_t;
 
 static int s_open, s_page, s_sel, s_top, s_capture, s_axis_x, s_axis_y, s_built_pad;
+static int s_lineup_side, s_lineup_mode, s_lineup_pick = -1;
+static char s_lu_labels[LINEUP_SLOTS][40];
 static item_t s_items[MAX_ITEMS];
 static int s_nitems;
 static struct { char text[160]; uint64_t until; } s_toast[3];
@@ -45,9 +49,18 @@ enum {
     I_WINDOW, I_SHAPE, I_FILTER, I_INTEGER, I_PACING, I_VSYNC, I_MUSIC, I_EFFECTS, I_DEFAULTS,
     I_RESOLUTION, I_SHRINK, I_TRANSPARENCY, I_MOTION, I_LANGUAGE, I_ACHIEVEMENTS, I_POPUPS, I_HOWTO,
     I_GAMEPLAY, I_FIELDING, I_THROWS, I_SWITCH, I_RADAR,
-    I_CAMERA, I_GROUNDRULE, I_SCORE3, I_MATCHUP,
-    I_BIND0 = 100, I_ACH0 = 200, I_INFO0 = 300
+    I_CAMERA, I_GROUNDRULE, I_SCORE3, I_MATCHUP, I_RULES_PRESET,
+    I_LINEUP, I_LU_TEAM, I_LU_MODE,
+    I_BIND0 = 100, I_ACH0 = 200, I_INFO0 = 300, I_LU_ROW0 = 400
 };
+
+static int gameplay_preset_state(void) {
+    int sum = coverage_on() + throws_on() + switcher_on() + camera_on() +
+              groundrule_on() + scoreboard_on() + matchup_on();
+    if (sum == 0) return 0;
+    if (sum == 7) return 1;
+    return 2;
+}
 
 static item_t *add(int kind, int id, const char *label, const char *help) {
     item_t *it = &s_items[s_nitems++];
@@ -151,9 +164,10 @@ static void build_howto(void) {
 
 static void build(void) {
     video_config_t *c = window_config();
-    static const char *const shape[] = { "4:3, like a TV", "Square pixels", "Stretch" };
+    static const char *const shape[] = { "4:3, like a TV", "Square pixels", "Stretch", "16:9 Widescreen" };
     static const char *const filter[] = { "Sharp", "Smooth", "Pixels", "CRT", "Smooth edges" };
-    static const char *const resolution[] = { "Auto", "Original", "2x", "3x", "4x" };
+    static const char *const resolution[] = { "Auto", "Original", "2x", "3x", "4x", "6x", "8x" };
+    static const int res_scale[] = { 0, 1, 2, 3, 4, 6, 8 };
     s_nitems = 0;
     switch (s_page) {
     case P_MAIN:
@@ -177,11 +191,23 @@ static void build(void) {
         snprintf(add(K_CHOICE, I_LANGUAGE, "Language",
                      "The game's own text: English, as on overseas consoles, or the original Japanese. From the next screen.")->value,
                  160, "%s", c->language == LANG_JAPANESE ? "Japanese" : "English");
-        add(K_PAGE, I_GAMEPLAY, "Gameplay", "Fielding, camera, ground-rule double, 3-digit scoreboard "
-                                            "and cross-league exhibition.");
+        add(K_PAGE, I_GAMEPLAY, "Gameplay", "Rules preset, fielding, camera, ground-rule double, 3-digit "
+                                            "scoreboard and cross-league exhibition.");
+        add(K_PAGE, I_LINEUP, "Lineup & Positions", "Swap batting order and defensive positions for either team "
+                                                  "during a game (pitcher slot stays locked).");
         add(K_ACTION, I_QUIT, "Quit Game", "Saves the settings and the memory card, and quits.");
         break;
-    case P_GAMEPLAY:
+    case P_GAMEPLAY: {
+        int preset = gameplay_preset_state();
+        static const char *const preset_names[] = { "Original", "Improved", "Custom" };
+        snprintf(add(K_CHOICE, I_RULES_PRESET, "Rules preset",
+                     preset == 1 ? "All 7 gameplay fixes enabled (fielding, throws, switching, camera, ground-rule "
+                                   "double, 3-digit scoreboard, cross-league). Radar stays independent." :
+                     preset == 0 ? "Original Neo Geo gameplay rules for all 7 settings below. Select to switch all "
+                                   "7 to Improved at once; Fielding radar stays independent." :
+                                   "Mixed settings. Select to switch all 7 gameplay rules to Improved at once; "
+                                   "Fielding radar stays independent.")->value,
+                 160, "%s", preset_names[preset]);
         snprintf(add(K_CHOICE, I_FIELDING, "Infield coverage", coverage_on() ?
                      "Fielders go by where the ball lands: the pitcher stays in the infield, the nearest "
                      "infielder takes the ball and first base is always covered. From the next batted ball." :
@@ -224,6 +250,57 @@ static void build(void) {
                  160, "%s", matchup_on() ? "Any two teams" : "Original");
         add(K_ACTION, I_BACK, "Back", "");
         break;
+    }
+    case P_LINEUP: {
+        lineup_view_t lv;
+        int ok = lineup_read(s_lineup_side, &lv);
+        char tval[64];
+        snprintf(tval, sizeof(tval), "%s%s", s_lineup_side == 0 ? "Visitors" : "Home",
+                 (ok && lv.is_cpu) ? " (CPU)" : "");
+        snprintf(add(K_CHOICE, I_LU_TEAM, "Team",
+                     "Choose which team's lineup to edit. Changes take effect immediately between pitches.")->value,
+                 160, "%s", tval);
+        snprintf(add(K_CHOICE, I_LU_MODE, "Edit mode",
+                     s_lineup_mode == 0 ? "Swap two players in the batting order (#1 through #9)." :
+                                          "Swap two defensive field positions (C through RF). Pitcher (P) is locked.")->value,
+                 160, "%s", s_lineup_mode == 0 ? "Batting order" : "Field positions");
+        if (ok) {
+            for (int i = 0; i < LINEUP_SLOTS; i++) {
+                const lineup_entry_t *e = NULL;
+                if (s_lineup_mode == 0) {
+                    e = &lv.entries[i];
+                    snprintf(s_lu_labels[i], sizeof(s_lu_labels[i]), "#%d  %-2s %-8s%s",
+                             i + 1, lineup_pos_name(e->field_pos), e->name, e->is_robot ? " [R]" : "");
+                } else {
+                    for (int k = 0; k < LINEUP_SLOTS; k++) {
+                        if (lv.entries[k].field_pos == i) { e = &lv.entries[k]; break; }
+                    }
+                    snprintf(s_lu_labels[i], sizeof(s_lu_labels[i]), "%-2s  %-8s%s",
+                             lineup_pos_name(i), e ? e->name : "?", (e && e->is_robot) ? " [R]" : "");
+                }
+                item_t *it = add(K_INFO, I_LU_ROW0 + i, s_lu_labels[i],
+                                 s_lineup_mode == 0 ?
+                                     (s_lineup_pick == i ? "Selected. Pick another slot to swap with it (or select again to cancel)." :
+                                      s_lineup_pick >= 0 ? "Select to swap this batter with the picked slot." :
+                                      "Select a batter to pick it, then select another slot to swap batting order.") :
+                                     (i == 0 ? "Pitcher (P) is locked because only roster slots 0-3 hold pitcher tables." :
+                                      s_lineup_pick == i ? "Selected. Pick another position (C-RF) to swap with it." :
+                                      s_lineup_pick >= 0 ? "Select to swap this position with the picked position." :
+                                      "Select a defensive position (C-RF) to swap with another position."));
+                if (s_lineup_mode == 1 && i == 0) {
+                    snprintf(it->value, sizeof(it->value), "[LOCKED]");
+                } else if (s_lineup_pick == i) {
+                    snprintf(it->value, sizeof(it->value), "[PICKED]");
+                } else if (s_lineup_mode == 0 && i == lv.next_slot) {
+                    snprintf(it->value, sizeof(it->value), "[NEXT] .%03d", e ? e->avg : 0);
+                } else if (e) {
+                    snprintf(it->value, sizeof(it->value), ".%03d %2dHR", e->avg, e->hr);
+                }
+            }
+        }
+        add(K_ACTION, I_BACK, "Back", "");
+        break;
+    }
     case P_DISPLAY: {
         /* Each choice explains itself: what it does, what it costs, which to pick */
         static const char *const shape_help[] = {
@@ -232,6 +309,8 @@ static void build(void) {
             "Every pixel square: the picture is 10:7, a little wider than on a TV, so round things "
             "look slightly wide. For pixel-art purists.",
             "Fills the whole window or screen, widescreen too. Everything looks wider than it should.",
+            "True 16:9 widescreen (426x224) during batting and fielding: expands both side edges with real "
+            "stadium tiles and widens sprite culling. Menus pillarbox cleanly.",
         };
         static const char *const filter_help[] = {
             "Recommended. Every pixel stays crisp and the same size at any window size; only the edges "
@@ -245,8 +324,9 @@ static void build(void) {
             "picture, so Resolution and Motion don't apply.",
         };
         static char res_help[300];
+        int gw = c->aspect == ASPECT_WIDE ? WIDE_W : 320;
         if (c->resolution == RES_AUTO)
-            snprintf(res_help, sizeof(res_help), "Recommended. Draws the game at 2x, 3x or 4x, the step your screen "
+            snprintf(res_help, sizeof(res_help), "Recommended. Draws the game at 2x to 8x, the step your screen "
                      "needs, so shrunk sprites (far fielders, the ball in flight) keep their detail, then fits it.");
         else if (c->resolution == RES_ORIGINAL)
             snprintf(res_help, sizeof(res_help), "The console's own 320x224 picture, drawn as the hardware did, then "
@@ -254,7 +334,7 @@ static void build(void) {
         else
             snprintf(res_help, sizeof(res_help), "Always drawn at %s (%dx%d). Auto picks the size for your screen; fix "
                      "one here if you like. Higher is finer on big screens, lower is less work.",
-                     resolution[c->resolution], 320 * (c->resolution - RES_ORIGINAL + 1), 224 * (c->resolution - RES_ORIGINAL + 1));
+                     resolution[c->resolution], gw * res_scale[c->resolution], 224 * res_scale[c->resolution]);
         snprintf(add(K_CHOICE, I_WINDOW, "Window", c->fullscreen ?
                      "Fills the whole screen. F11 or Alt+Enter goes back to a window at any time, here or in the game." :
                      "A window you can resize or maximise; the picture scales to fit it. F11 or Alt+Enter: full screen.")->value,
@@ -382,7 +462,7 @@ static void back(void) {
         int from = s_page;
         go(P_MAIN);
         s_sel = from == P_HOWTO ? 1 : from == P_DISPLAY ? 2 : from == P_SOUND ? 3 : from == P_CONTROLS1 ? 4 :
-                from == P_CONTROLS2 ? 5 : from == P_ACHIEVEMENTS ? 6 : 8;
+                from == P_CONTROLS2 ? 5 : from == P_ACHIEVEMENTS ? 6 : from == P_LINEUP ? 9 : 8;
     }
 }
 
@@ -398,6 +478,39 @@ static void change(int dir) {
     case I_BACK: if (!dir) back(); return;
     case I_DISPLAY: if (!dir) go(P_DISPLAY); return;
     case I_GAMEPLAY: if (!dir) go(P_GAMEPLAY); return;
+    case I_LINEUP:
+        if (!dir) {
+            if (!lineup_available()) { menu_toast("Start a game first"); return; }
+            lineup_view_t v0;
+            if (lineup_read(0, &v0) && !v0.is_cpu) s_lineup_side = 0;
+            else s_lineup_side = 1;
+            s_lineup_pick = -1;
+            go(P_LINEUP);
+        }
+        return;
+    case I_LU_TEAM:
+        s_lineup_side = !s_lineup_side;
+        s_lineup_pick = -1;
+        build();
+        return;
+    case I_LU_MODE:
+        s_lineup_mode = !s_lineup_mode;
+        s_lineup_pick = -1;
+        build();
+        return;
+    case I_RULES_PRESET: {
+        int on = gameplay_preset_state() == 1 ? 0 : 1;
+        coverage_set(on);   settings_set_int("fix_infield_coverage", on);
+        throws_set(on);     settings_set_int("fix_throws", on);
+        switcher_set(on);   settings_set_int("fix_fielder_switch", on);
+        camera_set(on);     settings_set_int("fix_camera_lookahead", on);
+        groundrule_set(on); settings_set_int("fix_ground_rule_double", on);
+        scoreboard_set(on); settings_set_int("fix_scoreboard_3digit", on);
+        matchup_set(on);    settings_set_int("fix_cross_league", on);
+        settings_save();
+        build();
+        return;
+    }
     case I_HOWTO: if (!dir) go(P_HOWTO); return;
     case I_SOUND: if (!dir) go(P_SOUND); return;
     case I_CTRL1: if (!dir) go(P_CONTROLS1); return;
@@ -480,6 +593,27 @@ static void change(int dir) {
     }
     default:
         if (it->kind == K_BIND && !dir) s_capture = 1;
+        else if (it->id >= I_LU_ROW0 && it->id < I_LU_ROW0 + LINEUP_SLOTS && !dir) {
+            int idx = it->id - I_LU_ROW0;
+            if (s_lineup_mode == 1 && idx == 0) {
+                menu_toast("Pitcher position is locked");
+            } else if (s_lineup_pick < 0) {
+                s_lineup_pick = idx;
+                build();
+            } else if (s_lineup_pick == idx) {
+                s_lineup_pick = -1;
+                build();
+            } else {
+                int ok = s_lineup_mode == 0
+                    ? lineup_swap_batting_live(s_lineup_side, s_lineup_pick, idx)
+                    : lineup_swap_pos_live(s_lineup_side, s_lineup_pick, idx);
+                if (ok) menu_toast(s_lineup_mode == 0 ? "Batting order updated" : "Positions swapped");
+                else if (s_lineup_mode == 1 && lineup_ball_live()) menu_toast("Wait for dead ball");
+                else menu_toast("Cannot swap here");
+                s_lineup_pick = -1;
+                build();
+            }
+        }
         return;
     }
     window_apply();
@@ -665,7 +799,8 @@ void menu_draw(SDL_Renderer *r, int w, int h, int show_button) {
         fill(r, s_panel, 18, 22, 52, 240);
         fill(r, (SDL_FRect){ s_panel.x, s_panel.y, pw, line * 1.5f }, 40, 60, 140, 255);
         static const char *const titles[] = { "2020 Super Baseball", "Gameplay", "Display", "Sound",
-                                              "Controls: Player 1", "Controls: Player 2", "Achievements", "How to Play" };
+                                              "Controls: Player 1", "Controls: Player 2", "Achievements", "How to Play",
+                                              "Lineup & Positions" };
         char title[96];
         if (s_page == P_ACHIEVEMENTS) {
             int total, got = achievements_points(&total);

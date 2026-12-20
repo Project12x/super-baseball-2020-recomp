@@ -19,6 +19,8 @@
 
 typedef struct {
     int      active;
+    int      view_w;            /* 0 -> 320, or 426 in widescreen */
+    int      view_margin;       /* 0 -> 0, or 53 in widescreen */
     int16_t  cam_x, cam_y;
     int16_t  ball_x, ball_y, ball_z;
     int16_t  land_x, land_y;

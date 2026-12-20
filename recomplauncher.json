@@ -55,6 +55,47 @@
       "defaults": { "achievement_popups": "1" }
     },
     {
+      "id": "rules_preset",
+      "label": "Rules Preset",
+      "group": "Gameplay",
+      "help": "Switches all 7 gameplay-rule fixes together between Original Neo Geo behavior and Improved. Fielding Radar stays independent.",
+      "choices": [
+        {
+          "label": "Original",
+          "set": {
+            "fix_infield_coverage": "0",
+            "fix_throws": "0",
+            "fix_fielder_switch": "0",
+            "fix_camera_lookahead": "0",
+            "fix_ground_rule_double": "0",
+            "fix_scoreboard_3digit": "0",
+            "fix_cross_league": "0"
+          }
+        },
+        {
+          "label": "Improved",
+          "set": {
+            "fix_infield_coverage": "1",
+            "fix_throws": "1",
+            "fix_fielder_switch": "1",
+            "fix_camera_lookahead": "1",
+            "fix_ground_rule_double": "1",
+            "fix_scoreboard_3digit": "1",
+            "fix_cross_league": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "fix_infield_coverage": "0",
+        "fix_throws": "0",
+        "fix_fielder_switch": "0",
+        "fix_camera_lookahead": "0",
+        "fix_ground_rule_double": "0",
+        "fix_scoreboard_3digit": "0",
+        "fix_cross_league": "0"
+      }
+    },
+    {
       "id": "fix_infield_coverage",
       "label": "Fielding",
       "group": "Gameplay",
@@ -157,11 +198,12 @@
       "id": "aspect",
       "label": "Picture Shape",
       "group": "Display",
-      "help": "4:3 is a TV's shape, as the console showed it. Square pixels is the art's own shape, a little wider.",
+      "help": "4:3 is a TV's shape, as the console showed it. Square pixels is the art's own shape, a little wider. 16:9 Widescreen expands gameplay with real stadium tiles.",
       "choices": [
         { "label": "4:3", "set": { "aspect": "tv" } },
         { "label": "Square Pixels", "set": { "aspect": "square" } },
-        { "label": "Stretch", "set": { "aspect": "stretch" } }
+        { "label": "Stretch", "set": { "aspect": "stretch" } },
+        { "label": "16:9 Widescreen", "set": { "aspect": "wide" } }
       ],
       "defaults": { "aspect": "tv" }
     },
@@ -169,13 +211,15 @@
       "id": "resolution",
       "label": "Resolution",
       "group": "Display",
-      "help": "What the picture is drawn at. Auto fits your screen (2x to 4x); Original is the console's own 320x224, line by line.",
+      "help": "What the picture is drawn at. Auto fits your screen (2x to 8x); Original is the console's own 320x224, line by line.",
       "choices": [
         { "label": "Auto", "set": { "resolution": "auto" } },
         { "label": "Original", "set": { "resolution": "original" } },
         { "label": "2x", "set": { "resolution": "2x" } },
         { "label": "3x", "set": { "resolution": "3x" } },
-        { "label": "4x", "set": { "resolution": "4x" } }
+        { "label": "4x", "set": { "resolution": "4x" } },
+        { "label": "6x", "set": { "resolution": "6x" } },
+        { "label": "8x", "set": { "resolution": "8x" } }
       ],
       "defaults": { "resolution": "auto" }
     },

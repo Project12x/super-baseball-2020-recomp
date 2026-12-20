@@ -62,7 +62,8 @@ set(GAME_SOURCES src/main.c src/window.c src/input.c src/menu.c src/settings.c s
     mods/coverage.c mods/coverage_logic.c mods/throws.c mods/throws_logic.c
     mods/switcher.c mods/switcher_logic.c
     mods/camera.c mods/camera_logic.c mods/groundrule.c mods/groundrule_logic.c
-    mods/scoreboard.c mods/scoreboard_logic.c mods/matchup.c mods/matchup_logic.c)
+    mods/scoreboard.c mods/scoreboard_logic.c mods/matchup.c mods/matchup_logic.c
+    mods/lineup.c mods/lineup_logic.c mods/widescreen.c mods/widescreen_logic.c)
 
 # The runtime for the kit: the game's own sources, expecting the generated table at link time
 add_library(sb2020_runtime STATIC ${GAME_SOURCES})
@@ -172,7 +173,7 @@ add_executable(sb2020_coverage_test tests/coverage_test.c mods/coverage_logic.c)
 target_include_directories(sb2020_coverage_test PRIVATE mods)
 add_test(NAME coverage COMMAND sb2020_coverage_test)
 add_executable(sb2020_deflicker_test tests/deflicker_test.c src/render.c)
-target_include_directories(sb2020_deflicker_test PRIVATE src third_party/neogeorecomp/include)
+target_include_directories(sb2020_deflicker_test PRIVATE src mods third_party/neogeorecomp/include)
 target_link_libraries(sb2020_deflicker_test PRIVATE SDL3::SDL3)
 add_test(NAME deflicker COMMAND sb2020_deflicker_test)
 add_executable(sb2020_throws_test tests/throws_test.c mods/throws_logic.c)
@@ -197,6 +198,12 @@ add_test(NAME scoreboard COMMAND sb2020_scoreboard_test)
 add_executable(sb2020_matchup_test tests/matchup_test.c mods/matchup_logic.c)
 target_include_directories(sb2020_matchup_test PRIVATE mods)
 add_test(NAME matchup COMMAND sb2020_matchup_test)
+add_executable(sb2020_lineup_test tests/lineup_test.c mods/lineup_logic.c)
+target_include_directories(sb2020_lineup_test PRIVATE mods)
+add_test(NAME lineup COMMAND sb2020_lineup_test)
+add_executable(sb2020_widescreen_test tests/widescreen_test.c mods/widescreen_logic.c)
+target_include_directories(sb2020_widescreen_test PRIVATE mods)
+add_test(NAME widescreen COMMAND sb2020_widescreen_test)
 
 if(SB2020_DISC OR SB2020_GAME_DIR)
     if(SB2020_DISC)

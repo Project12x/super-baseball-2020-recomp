@@ -58,7 +58,9 @@ $GameSources = @(
     'mods/camera.c', 'mods/camera_logic.c',
     'mods/groundrule.c', 'mods/groundrule_logic.c',
     'mods/scoreboard.c', 'mods/scoreboard_logic.c',
-    'mods/matchup.c', 'mods/matchup_logic.c'
+    'mods/matchup.c', 'mods/matchup_logic.c',
+    'mods/lineup.c', 'mods/lineup_logic.c',
+    'mods/widescreen.c', 'mods/widescreen_logic.c'
 )
 $GameObjs = @()
 foreach ($rel in $GameSources) {
@@ -113,7 +115,7 @@ if (-not $SkipTests) {
     if (Test-Path $DefTestSrc) {
         $DefExe = Join-Path $Build 'sb2020_deflicker_test.exe'
         Write-Host "[test] Building & running sb2020_deflicker_test"
-        & $Clang -O2 -Wall -Wextra "-I$Repo\src" "-I$KitInc" "-I$SdlInc" $DefTestSrc (Join-Path $Repo 'src\render.c') (Join-Path $KitLib 'libSDL3.a') `
+        & $Clang -O2 -Wall -Wextra "-I$Repo\src" "-I$Repo\mods" "-I$KitInc" "-I$SdlInc" $DefTestSrc (Join-Path $Repo 'src\render.c') (Join-Path $KitLib 'libSDL3.a') `
             -static -lm -lkernel32 -luser32 -lgdi32 -lwinmm -limm32 -lole32 -loleaut32 -lversion -luuid -ladvapi32 -lsetupapi -lshell32 -ldinput8 -o $DefExe
         if ($LASTEXITCODE -ne 0) { throw "Build failed: sb2020_deflicker_test" }
         & $DefExe
@@ -145,7 +147,9 @@ if (-not $SkipTests) {
         @{ Name = 'camera';     Src = 'tests\camera_test.c';     Mod = 'mods\camera_logic.c' },
         @{ Name = 'groundrule'; Src = 'tests\groundrule_test.c'; Mod = 'mods\groundrule_logic.c' },
         @{ Name = 'scoreboard'; Src = 'tests\scoreboard_test.c'; Mod = 'mods\scoreboard_logic.c' },
-        @{ Name = 'matchup';    Src = 'tests\matchup_test.c';    Mod = 'mods\matchup_logic.c' }
+        @{ Name = 'matchup';    Src = 'tests\matchup_test.c';    Mod = 'mods\matchup_logic.c' },
+        @{ Name = 'lineup';     Src = 'tests\lineup_test.c';     Mod = 'mods\lineup_logic.c' },
+        @{ Name = 'widescreen'; Src = 'tests\widescreen_test.c'; Mod = 'mods\widescreen_logic.c' }
     )) {
         $TExe = Join-Path $Build ("sb2020_{0}_test.exe" -f $t.Name)
         Write-Host ("[test] Building & running sb2020_{0}_test" -f $t.Name)

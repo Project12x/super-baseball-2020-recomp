@@ -18,6 +18,7 @@
 #include "disc.h"
 #include "game.h"
 #include "groundrule.h"
+#include "lineup.h"
 #include "log_file.h"
 #include "matchup.h"
 #include "menu.h"
@@ -28,6 +29,7 @@
 #include "settings.h"
 #include "switcher.h"
 #include "throws.h"
+#include "widescreen.h"
 #include "window.h"
 
 #ifdef SB2020_RECOMPILED
@@ -102,6 +104,7 @@ static void frame_observer(long frame, const uint32_t *fb, void *user) {
     switcher_frame(frame);
     camera_frame(frame);
     groundrule_frame(frame);
+    lineup_frame(frame);
 }
 
 /* An unlock's pop-up, unless the player turned them off */
@@ -123,7 +126,8 @@ int main(int argc, char **argv) {
                "  --user-dir DIR        settings.ini, saves/, screenshots/ and logs/ in DIR\n"
                "  --render-check        compare the frame renderer with the scanline one, every frame\n"
                "  --render-check-dump DIR  ... and write the first mismatches there\n"
-               "  --render-bench SCALE  time the frame renderer at SCALE (1-4)\n"
+               "  --render-bench SCALE  time the frame renderer at SCALE (1-8)\n"
+               "  --scale-shot FRAME:SCALE:FILE  save FRAME at SCALE (1-8) with true shrink + deflicker\n"
                "  --motion-shot FRAME:FILE  in-between frames before FRAME at 4x, as FILE-0..3.png\n"
                "  --deflicker-shot FRAME:PREFIX  before/after 2x PNGs at FRAME and FRAME+1\n"
                "  --deflicker-raw FROM-TO:MODE:FILE  raw 2x BGRA frames (before|after|split)\n"
@@ -147,7 +151,12 @@ int main(int argc, char **argv) {
                "  --score3-fix          (headless) 3-digit scoreboard and remove 99-run clamp\n"
                "  --score3-log          (headless) log scoring and HUD draws above 99\n"
                "  --crossleague-fix     (headless) allow cross-league 1P vs 2P exhibition matchups\n"
-               "  --crossleague-log     (headless) log cross-league team selection\n\n");
+               "  --crossleague-log     (headless) log cross-league team selection\n"
+               "  --lineup-bat FRAME:SIDE:A:B  (headless) swap batting slots A and B\n"
+               "  --lineup-pos FRAME:SIDE:A:B  (headless) swap field positions A and B (P locked)\n"
+               "  --lineup-log          (headless) log lineup dumps and swaps\n"
+               "  --widescreen          (headless) enable true 16:9 widescreen (426x224)\n"
+               "  --widescreen-log      (headless) log widescreen hook activity\n\n");
         fflush(stdout);
         return run(n, args);
     }
@@ -162,6 +171,8 @@ int main(int argc, char **argv) {
     groundrule_args(&n, args);
     scoreboard_args(&n, args);
     matchup_args(&n, args);
+    lineup_args(&n, args);
+    widescreen_args(&n, args);
     ng_set_frame_observer(frame_observer, NULL);
     if (has(n, args, "--headless")) {
         achievements_init(NULL, NULL);
@@ -173,6 +184,7 @@ int main(int argc, char **argv) {
         groundrule_init();
         scoreboard_init();
         matchup_init();
+        widescreen_init();
         int rc = run(n, args);
         achievements_end();
         explore_end();
@@ -237,6 +249,7 @@ int main(int argc, char **argv) {
     scoreboard_set(settings_get_int("fix_scoreboard_3digit", 0, 0, 1));
     matchup_init();
     matchup_set(settings_get_int("fix_cross_league", 0, 0, 1));
+    widescreen_init();
     ng_set_window(window_get());
     int rc = run(n, args);
     achievements_end();

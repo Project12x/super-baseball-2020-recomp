@@ -18,6 +18,7 @@
  * the same threads.
  */
 #include "render.h"
+#include "widescreen.h"
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 #include <string.h>
@@ -92,6 +93,7 @@ static struct {
     sprite_t spr[MAX_SPR];
     int nspr;
     int scale, shrink, crt, pitch, deflicker;
+    int wide, gw, margin, max_line_spr;
     /* CRT: [row in the game line][brightness / 16] -> gain * 256 */
     uint16_t beam[RENDER_MAX_SCALE][17];
     int beam_scale;
@@ -173,7 +175,7 @@ static void source_line_f(const sprite_t *sp, int sprite_line, float sub, int *t
 static void draw_moved_row(const sprite_t *sp, int R) {
     const ng_video_frame_t *f = sp->frame;
     const uint16_t *vram = f->vram;
-    const int scale = s.scale, ow = W * scale, wrap = 512 * scale;
+    const int scale = s.scale, ow = s.gw * scale, wrap = 512 * scale, moff = s.margin * scale;
     float t = ((float)R + 0.5f) / (float)scale + (float)FIRST_LINE - sp->yf;
     t = SDL_fmodf(t, 512.0f);
     if (t < 0) t += 512.0f;
@@ -194,7 +196,7 @@ static void draw_moved_row(const sprite_t *sp, int R) {
     const uint32_t *pal = f->pens + (pal_idx << 4);
     int hflip = attr & 1;
     uint32_t *d = s.out + (size_t)R * s.pitch;
-    int X = (int)SDL_floorf(sp->xf * (float)scale + 0.5f);
+    int X = (int)SDL_floorf(sp->xf * (float)scale + 0.5f) + moff;
     X %= wrap;
     if (X < 0) X += wrap;
     if (s.shrink == RENDER_SHRINK_ORIGINAL) {
@@ -239,7 +241,10 @@ static void draw_lines(int g0, int g1) {
     const int scale = s.scale, pitch = s.pitch;
     const ng_video_frame_t *f = s.f;
     uint32_t backdrop = f->show_video ? f->pens[0xFFF] : 0xFF000000u;
-    const int ow = W * scale;
+    const int ow = s.gw * scale;
+    const int moff = s.margin * scale;
+    const int max_line = s.max_line_spr;
+    const int wrap_px = 512;
 
     for (int r = g0 * scale; r < g1 * scale; r++) {
         uint32_t *row = s.out + (size_t)r * pitch;
@@ -255,16 +260,16 @@ static void draw_lines(int g0, int g1) {
             const sprite_t *sp = &s.spr[k];
             const ng_video_frame_t *sf = sp->frame;
             const uint16_t *vram = sf->vram;
-            int offscreen = sp->x >= 0x140 && sp->x <= 0x1F0;
+            int offscreen = (s.wide == 1) ? (sp->x >= 373 && sp->x <= 443) : (sp->x >= 0x140 && sp->x <= 0x1F0);
             for (int gl = g0; gl < g1; gl++) {
                 int scanline = gl + FIRST_LINE;
                 if (sp->moved) {
                     /* counted at its nearest whole line; drawn row by row where it is */
                     int counted = on_line(scanline, sp->y, sp->rows);
                     if (!sp->ghost) {
-                        if (counted && count[gl] >= 96) continue;
+                        if (counted && count[gl] >= max_line) continue;
                         if (counted) count[gl]++;
-                        else if (count[gl] >= 96) continue;
+                        else if (count[gl] >= max_line) continue;
                     }
                     if (offscreen) continue;
                     for (int sub = 0; sub < scale; sub++) draw_moved_row(sp, gl * scale + sub);
@@ -272,7 +277,7 @@ static void draw_lines(int g0, int g1) {
                 }
                 if (!on_line(scanline, sp->y, sp->rows)) continue;
                 if (!sp->ghost) {
-                    if (count[gl] >= 96) continue;
+                    if (count[gl] >= max_line) continue;
                     count[gl]++;
                 }
                 if (offscreen) continue;
@@ -298,11 +303,11 @@ static void draw_lines(int g0, int g1) {
                     if (s.shrink == RENDER_SHRINK_ORIGINAL) {
                         /* each kept pixel as a scale x scale block */
                         const uint8_t *zx = zxrom + sp->zx * 16;
-                        int px = sp->x;
+                        int px = (sp->x + s.margin) & 0x1FF;
                         for (int i = 0; i < 16; i++) {
                             if (!zx[i]) continue;
                             int c = hflip ? gfx[15 - i] : gfx[i];
-                            if (c && px < W) {
+                            if (c && px < s.gw) {
                                 uint32_t col = pal[c];
                                 int use_alpha = sp->alpha || (sp->shadow_check && is_shadow_tile(code, pal_idx, col));
                                 for (int yy = 0; yy < scale; yy++) {
@@ -319,8 +324,9 @@ static void draw_lines(int g0, int g1) {
                     } else {
                         uint32_t *d = s.out + (size_t)(gl * scale + sub) * pitch;
                         const uint8_t *cm = s.colmap[sp->zx];
-                        int wcols = (sp->zx + 1) * scale, wrap = 512 * scale;
-                        int X = sp->x * scale;
+                        int wcols = (sp->zx + 1) * scale, wrap = wrap_px * scale;
+                        int X = sp->x * scale + moff;
+                        if (X >= wrap) X -= wrap;
                         for (int c = 0; c < wcols; c++, X++) {
                             if (X >= wrap) X -= wrap;
                             if (X >= ow) continue;
@@ -345,7 +351,7 @@ static void draw_lines(int g0, int g1) {
 }
 
 static void draw_fix_lines(const ng_video_frame_t *f, int g0, int g1) {
-    const int scale = s.scale, pitch = s.pitch;
+    const int scale = s.scale, pitch = s.pitch, moff = s.margin * scale;
     const uint16_t *vram = f->vram;
     {
         const uint8_t *gfx = s.gfx.fix;
@@ -357,11 +363,17 @@ static void draw_fix_lines(const ng_video_frame_t *f, int g0, int g1) {
                 if (code >= s.gfx.fix_tiles) continue;
                 const uint8_t *px = gfx + code * 64 + y * 8;
                 const uint32_t *pal = f->pens + ((e >> 12) << 4);
+                if (s.wide == 1 && (col == 0 || col == 39)) {
+                    int mask = 1;
+                    for (int i = 0; i < 8; i++)
+                        if (!px[i] || (pal[px[i]] & 0x00F0F0F0u) != 0u) { mask = 0; break; }
+                    if (mask) continue;
+                }
                 for (int i = 0; i < 8; i++) {
                     if (!px[i]) continue;
                     uint32_t c = pal[px[i]];
                     for (int yy = 0; yy < scale; yy++) {
-                        uint32_t *d = s.out + (size_t)(gl * scale + yy) * pitch + (col * 8 + i) * scale;
+                        uint32_t *d = s.out + (size_t)(gl * scale + yy) * pitch + (col * 8 + i) * scale + moff;
                         for (int xx = 0; xx < scale; xx++) d[xx] = c;
                     }
                 }
@@ -385,8 +397,8 @@ static void make_beam(int scale) {
 }
 
 static void crt_lines(int g0, int g1) {
-    const int scale = s.scale, ow = W * scale;
-    uint32_t tmp[W * RENDER_MAX_SCALE + 2];
+    const int scale = s.scale, ow = s.gw * scale;
+    uint32_t tmp[RENDER_W_WIDE * RENDER_MAX_SCALE + 2];
     for (int r = g0 * scale; r < g1 * scale; r++) {
         uint32_t *row = s.out + (size_t)r * s.pitch;
         const uint16_t *beam = s.beam[r % scale];
@@ -510,7 +522,8 @@ static int df_parse_chains(const uint16_t *v, df_chain_t *out) {
         c->zx[c->len] = (zoom >> 8) & 0x0F;
         int x = c->x[c->len];
         c->len++;
-        if (c->rows && !c->vis && !(x >= 0x140 && x <= 0x1F0)) {
+        int off = widescreen_on() ? (x >= 373 && x <= 443) : (x >= 0x140 && x <= 0x1F0);
+        if (c->rows && !c->vis && !off) {
             int h = (c->rows > 0x20 ? 0x20 : c->rows) * 16;
             if (((16 - c->y) & 0x1FF) < h || ((c->y - 16) & 0x1FF) < 224) c->vis = 1;
         }
@@ -820,6 +833,10 @@ static void prepare_ghosts(const ng_video_frame_t *f, const render_geom_t *geom,
 static void prepare(const ng_video_frame_t *f, const render_geom_t *geom, const render_opts_t *o, uint32_t *out, int pitch) {
     int scale = o->scale < 1 ? 1 : o->scale > RENDER_MAX_SCALE ? RENDER_MAX_SCALE : o->scale;
     s.f = f; s.scale = scale; s.shrink = o->shrink; s.crt = o->crt; s.deflicker = o->deflicker;
+    s.wide = o->wide;
+    s.gw = (o->wide == 1) ? RENDER_W_WIDE : RENDER_W_STD;
+    s.margin = (o->wide == 1) ? RENDER_WIDE_MARGIN : 0;
+    s.max_line_spr = (o->wide == 1) ? 128 : 96;
     s.out = out; s.pitch = pitch;
     ng_video_gfx(&s.gfx);
     if (s.colmap_scale != scale) make_colmap(scale);
@@ -905,21 +922,39 @@ static void run_bands(void (*job)(int, int)) {
     for (int i = 0; i < s_nthreads; i++) SDL_WaitSemaphore(s_done);
 }
 
+static void clear_pillarbox(uint32_t *out, int pitch, int scale) {
+    int m = RENDER_WIDE_MARGIN * scale;
+    int r0 = (RENDER_W_STD + RENDER_WIDE_MARGIN) * scale;
+    int total_w = RENDER_W_WIDE * scale;
+    int h = H * scale;
+    for (int y = 0; y < h; y++) {
+        uint32_t *row = out + (size_t)y * pitch;
+        for (int x = 0; x < m; x++) row[x] = 0xFF000000u;
+        for (int x = r0; x < total_w; x++) row[x] = 0xFF000000u;
+    }
+}
+
 void render_from_fb(const uint32_t *fb, const render_opts_t *o, uint32_t *out, int pitch) {
     s.scale = o->scale < 1 ? 1 : o->scale > RENDER_MAX_SCALE ? RENDER_MAX_SCALE : o->scale;
-    s.crt = o->crt; s.out = out; s.pitch = pitch;
+    s.crt = o->crt; s.wide = o->wide; s.gw = W; s.margin = 0; s.pitch = pitch;
+    s.out = (o->wide == 2) ? (out + RENDER_WIDE_MARGIN * s.scale) : out;
     if (s.crt && s.beam_scale != s.scale) make_beam(s.scale);
     s_fb = fb;
+    if (o->wide == 2) clear_pillarbox(out, pitch, s.scale);
     run_bands(fb_lines);
 }
 
 void render_frame(const ng_video_frame_t *f, const render_opts_t *o, uint32_t *out, int pitch) {
-    prepare(f, NULL, o, out, pitch);
+    uint32_t *dst = (o->wide == 2) ? (out + RENDER_WIDE_MARGIN * (o->scale < 1 ? 1 : o->scale > RENDER_MAX_SCALE ? RENDER_MAX_SCALE : o->scale)) : out;
+    prepare(f, NULL, o, dst, pitch);
+    if (o->wide == 2) clear_pillarbox(out, pitch, s.scale);
     run_bands(draw_lines);
 }
 
 void render_frame_geom(const ng_video_frame_t *f, const render_geom_t *geom, const render_opts_t *o,
                        uint32_t *out, int pitch) {
-    prepare(f, geom, o, out, pitch);
+    uint32_t *dst = (o->wide == 2) ? (out + RENDER_WIDE_MARGIN * (o->scale < 1 ? 1 : o->scale > RENDER_MAX_SCALE ? RENDER_MAX_SCALE : o->scale)) : out;
+    prepare(f, geom, o, dst, pitch);
+    if (o->wide == 2) clear_pillarbox(out, pitch, s.scale);
     run_bands(draw_lines);
 }

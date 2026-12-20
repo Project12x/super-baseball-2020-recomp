@@ -46,6 +46,8 @@
 #include "render.h"
 #include "settings.h"
 #include "switcher.h"
+#include "widescreen.h"
+#include "widescreen_logic.h"
 #include <SDL3/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -62,7 +64,7 @@ static SDL_Renderer *s_ren;
 static SDL_Texture *s_tex;            /* the console's own picture, 320x224 */
 static SDL_Texture *s_hi;             /* the frame renderer's, at s_hi_scale */
 static SDL_Texture *s_cur;            /* the one on screen */
-static int s_hi_scale, s_have_frame, s_need_render;
+static int s_hi_scale, s_hi_w, s_have_frame, s_need_render;
 static const uint32_t *s_last_fb;
 static uint64_t s_motion_t0;                   /* the newest game frame's place on the 59.19 Hz timeline */
 static uint64_t s_picture_ns, s_pictures;      /* time spent making pictures (pace log) */
@@ -78,9 +80,10 @@ static char s_title[128];
 
 /* ---- configuration ---- */
 
-static const char *const k_aspect[] = { "tv", "square", "stretch" };
+static const char *const k_aspect[] = { "tv", "square", "stretch", "wide" };
 static const char *const k_filter[] = { "sharp", "smooth", "pixels", "crt", "edges" };
-static const char *const k_resolution[] = { "auto", "original", "2x", "3x", "4x" };
+static const char *const k_resolution[] = { "auto", "original", "2x", "3x", "4x", "6x", "8x" };
+static const int k_res_scale[] = { 0, 1, 2, 3, 4, 6, 8 };
 static const char *const k_shrink[] = { "smooth", "original" };
 static const char *const k_transparency[] = { "smooth", "original" };
 static const char *const k_motion[] = { "smooth", "off" };
@@ -173,6 +176,7 @@ void window_apply(void) {
     SDL_SetTextureScaleMode(s_tex, scale_mode());
     if (s_hi) SDL_SetTextureScaleMode(s_hi, scale_mode());
     s_need_render = 1;
+    widescreen_set(s_cfg.aspect == ASPECT_WIDE);
     s_vsync_on = s_cfg.sync != SYNC_OFF && SDL_SetRenderVSync(s_ren, 1);
     if (s_cfg.sync == SYNC_OFF) SDL_SetRenderVSync(s_ren, 0);
     update_refresh();
@@ -183,7 +187,9 @@ void window_apply(void) {
 /* ---- picture ---- */
 
 static SDL_FRect game_rect(int w, int h) {
-    double aspect = s_cfg.aspect == ASPECT_TV ? 4.0 / 3.0 : (double)GAME_W / GAME_H;
+    double gw = s_cfg.aspect == ASPECT_WIDE ? (double)WIDE_W : (double)GAME_W;
+    double aspect = s_cfg.aspect == ASPECT_TV ? 4.0 / 3.0 :
+                    s_cfg.aspect == ASPECT_WIDE ? 16.0 / 9.0 : (double)GAME_W / GAME_H;
     SDL_FRect r;
     if (s_cfg.aspect == ASPECT_STRETCH) { r.x = 0; r.y = 0; r.w = (float)w; r.h = (float)h; return r; }
     double rh = h, rw = rh * aspect;
@@ -191,7 +197,7 @@ static SDL_FRect game_rect(int w, int h) {
     if (s_cfg.integer && rh >= GAME_H) {
         int k = (int)(rh / GAME_H);
         rh = (double)k * GAME_H;
-        rw = s_cfg.aspect == ASPECT_TV ? rh * aspect : (double)k * GAME_W;
+        rw = s_cfg.aspect == ASPECT_TV ? rh * aspect : (double)k * gw;
     }
     r.w = (float)(int)(rw + 0.5); r.h = (float)(int)(rh + 0.5);
     r.x = (float)(int)((w - r.w) / 2); r.y = (float)(int)((h - r.h) / 2);
@@ -221,7 +227,7 @@ static void screenshot(SDL_FRect r) {
 }
 
 /* The picture for the frame just run (or again, after a setting changed):
- * the console's own, or the frame renderer's at 2x-4x; "auto" is the
+ * the console's own, or the frame renderer's at 2x-8x; "auto" is the
  * smallest whole step at least as tall as the picture on screen, so the
  * last scaling step is a small one. CRT needs at least 2x. */
 static void make_picture_now(void);
@@ -236,17 +242,20 @@ static void make_picture_now(void) {
     if (!s_have_frame) return;
     s_need_render = 0;
     int crt = s_cfg.filter == FILTER_CRT, scale;
-    if (s_cfg.resolution == RES_AUTO || s_cfg.resolution == RES_ORIGINAL) {
+    int wide_mode = s_cfg.aspect == ASPECT_WIDE;
+    int gw = wide_mode ? WIDE_W : GAME_W;
+    int wide_opt = wide_mode ? (widescreen_scene_wide() ? 1 : 2) : 0;
+    if (s_cfg.resolution == RES_AUTO) {
         int w, h;
         SDL_GetRenderOutputSize(s_ren, &w, &h);
         SDL_FRect r = game_rect(w, h);
         scale = (int)SDL_ceilf(r.h / GAME_H - 0.01f);
     } else {
-        scale = s_cfg.resolution - RES_2X + 2;
+        scale = k_res_scale[s_cfg.resolution];
     }
     if (scale > RENDER_MAX_SCALE) scale = RENDER_MAX_SCALE;
     if (scale < (crt ? 2 : 1)) scale = crt ? 2 : 1;
-    if (s_cfg.resolution == RES_ORIGINAL && !crt && s_cfg.filter != FILTER_EDGES) {
+    if (s_cfg.resolution == RES_ORIGINAL && !crt && s_cfg.filter != FILTER_EDGES && !wide_mode) {
         if (s_cfg.radar) {
             radar_state_t rs;
             radar_snapshot(&rs);
@@ -264,12 +273,13 @@ static void make_picture_now(void) {
         return;
     }
     if (s_cfg.filter == FILTER_EDGES) scale = 4;              /* 1x, then Scale2x twice */
-    if (!s_hi || s_hi_scale != scale) {
+    if (!s_hi || s_hi_scale != scale || s_hi_w != gw) {
         if (s_hi) SDL_DestroyTexture(s_hi);
-        s_hi = SDL_CreateTexture(s_ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, GAME_W * scale, GAME_H * scale);
+        s_hi = SDL_CreateTexture(s_ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, gw * scale, GAME_H * scale);
         if (!s_hi) { fprintf(stderr, "[window] no %dx picture: %s\n", scale, SDL_GetError()); s_cur = s_tex; return; }
         SDL_SetTextureScaleMode(s_hi, scale_mode());
         s_hi_scale = scale;
+        s_hi_w = gw;
     }
     void *pixels;
     int pitch;
@@ -277,22 +287,26 @@ static void make_picture_now(void) {
     int motion_here = window_motion_active() && motion_ready() && !menu_is_open();
     int deflicker = (s_cfg.resolution != RES_ORIGINAL && s_cfg.transparency == TRANSPARENCY_SMOOTH)
                     ? (motion_here ? 2 : 1) : 0;
-    render_opts_t o = { scale, s_cfg.shrink == SHRINK_ORIGINAL ? RENDER_SHRINK_ORIGINAL : RENDER_SHRINK_TRUE, crt, deflicker };
+    render_opts_t o = {
+        scale,
+        (s_cfg.resolution == RES_ORIGINAL || s_cfg.shrink == SHRINK_ORIGINAL) ? RENDER_SHRINK_ORIGINAL : RENDER_SHRINK_TRUE,
+        crt, deflicker, wide_opt
+    };
     if (motion_here) {
         static render_geom_t geom[381];
         const ng_video_frame_t *fr = motion_frame(s_alpha, geom);
         render_frame_geom(fr, geom, &o, (uint32_t *)pixels, pitch / 4);
     } else if (s_cfg.filter == FILTER_EDGES) {
-        static uint32_t one[GAME_W * GAME_H], two[GAME_W * 2 * GAME_H * 2];
+        static uint32_t one[WIDE_W * GAME_H], two[WIDE_W * 2 * GAME_H * 2];
         const uint32_t *src = s_last_fb;
-        if (s_cfg.resolution != RES_ORIGINAL) {
+        if (s_cfg.resolution != RES_ORIGINAL || wide_mode) {
             o.scale = 1;
-            render_frame(ng_video_frame(), &o, one, GAME_W);
+            render_frame(ng_video_frame(), &o, one, gw);
             src = one;
         }
-        render_scale2x(src, GAME_W, GAME_H, GAME_W, two, GAME_W * 2);
-        render_scale2x(two, GAME_W * 2, GAME_H * 2, GAME_W * 2, (uint32_t *)pixels, pitch / 4);
-    } else if (s_cfg.resolution == RES_ORIGINAL) render_from_fb(s_last_fb, &o, (uint32_t *)pixels, pitch / 4);
+        render_scale2x(src, gw, GAME_H, gw, two, gw * 2);
+        render_scale2x(two, gw * 2, GAME_H * 2, gw * 2, (uint32_t *)pixels, pitch / 4);
+    } else if (s_cfg.resolution == RES_ORIGINAL && !wide_mode) render_from_fb(s_last_fb, &o, (uint32_t *)pixels, pitch / 4);
     else render_frame(ng_video_frame(), &o, (uint32_t *)pixels, pitch / 4);
     if (s_cfg.radar) {
         radar_state_t rs;

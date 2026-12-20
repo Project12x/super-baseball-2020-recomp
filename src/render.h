@@ -11,13 +11,17 @@
 #include <neogeorecomp/neogeo.h>
 
 enum { RENDER_SHRINK_ORIGINAL, RENDER_SHRINK_TRUE };
-#define RENDER_MAX_SCALE 4
+#define RENDER_MAX_SCALE   8
+#define RENDER_W_STD       320
+#define RENDER_W_WIDE      426
+#define RENDER_WIDE_MARGIN 53
 
 typedef struct {
-    int scale;                  /* 1-4 */
+    int scale;                  /* 1-8 */
     int shrink;                 /* RENDER_SHRINK_* */
     int crt;                    /* scanlines (each game line's rows lit like a beam), soft edges */
     int deflicker;              /* 0 = hardware exact, 1 = 50% alpha (lag 0), 2 = 50% alpha (lag 1, motion) */
+    int wide;                   /* 0 = 320x224, 1 = 426x224 widescreen, 2 = 426x224 pillarboxed 320x224 */
 } render_opts_t;
 
 /* A sprite's place in game pixels, for in-between frames (motion.c): x of

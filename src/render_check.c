@@ -25,6 +25,8 @@
 #include "radar.h"
 #include "render.h"
 #include "motion.h"
+#include "widescreen.h"
+#include "widescreen_logic.h"
 #include <SDL3/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,6 +42,8 @@ static int s_raw_mode; /* 0 = before, 1 = after, 2 = split */
 static FILE *s_raw_fp;
 static struct { long frame; const char *prefix; } s_sp_shots[32];
 static int s_nsp_shots;
+static struct { long frame; int scale; const char *file; } s_scale_shots[16];
+static int s_nscale_shots;
 static long s_sp_raw_from = -1, s_sp_raw_to = -1;
 static int s_sp_raw_mode; /* 0 = before (no radar), 1 = after (with radar), 2 = split */
 static int s_sp_radar;
@@ -99,7 +103,7 @@ static void line(int l, void *user) {
     (void)user;
     ng_video_frame_t live;
     ng_video_live(&live);
-    static const render_opts_t one = { 1, RENDER_SHRINK_ORIGINAL, 0, 0 };
+    static const render_opts_t one = { 1, RENDER_SHRINK_ORIGINAL, 0, 0, 0 };
     render_lines(&live, l, 1, &one, s_lines, 320);
 }
 
@@ -114,8 +118,8 @@ static void observe(long frame, const uint32_t *fb, void *user) {
         for (int i = 0; i < s_ndf_shots; i++) {
             if (frame == s_df_shots[i].frame || frame == s_df_shots[i].frame + 1) {
                 char p[1200];
-                render_opts_t o0 = { 2, RENDER_SHRINK_TRUE, 0, 0 };
-                render_opts_t o1 = { 2, RENDER_SHRINK_TRUE, 0, 1 };
+                render_opts_t o0 = { 2, RENDER_SHRINK_TRUE, 0, 0, 0 };
+                render_opts_t o1 = { 2, RENDER_SHRINK_TRUE, 0, 1, 0 };
                 render_frame(f, &o0, pic_a, 640);
                 snprintf(p, sizeof(p), "%s-f%ld-before.png", s_df_shots[i].prefix, frame);
                 save(p, pic_a, 640, 448);
@@ -127,8 +131,8 @@ static void observe(long frame, const uint32_t *fb, void *user) {
             }
         }
         if (s_raw_fp && frame >= s_raw_from && frame <= s_raw_to) {
-            render_opts_t o0 = { 2, RENDER_SHRINK_TRUE, 0, 0 };
-            render_opts_t o1 = { 2, RENDER_SHRINK_TRUE, 0, 1 };
+            render_opts_t o0 = { 2, RENDER_SHRINK_TRUE, 0, 0, 0 };
+            render_opts_t o1 = { 2, RENDER_SHRINK_TRUE, 0, 1, 0 };
             if (s_raw_mode == 0) {
                 render_frame(f, &o0, pic_a, 640);
                 fwrite(pic_a, 4, 640 * 448, s_raw_fp);
@@ -145,12 +149,40 @@ static void observe(long frame, const uint32_t *fb, void *user) {
                 fwrite(split, 4, 1280 * 448, s_raw_fp);
             }
         }
+        if (!s_check_line_on && !s_bench_scale && s_shot_frame < 0 && s_motion_shot_frame < 0 && !s_nsp_shots && !s_sp_raw_fp && !s_nscale_shots) return;
+    }
+    if (s_nscale_shots) {
+        if (!s_ndf_shots && !s_raw_fp) render_deflicker_push(f);
+        for (int i = 0; i < s_nscale_shots; i++) {
+            if (frame != s_scale_shots[i].frame) continue;
+            int sc = s_scale_shots[i].scale;
+            int wide_opt = widescreen_on() ? (widescreen_scene_wide() ? 1 : 2) : 0;
+            int gw = widescreen_on() ? WIDE_W : 320;
+            int pw = gw * sc, ph = 224 * sc;
+            uint32_t *pic = (uint32_t *)malloc((size_t)pw * (size_t)ph * 4);
+            if (!pic) { fprintf(stderr, "[scale-shot] OOM for %dx%d\n", pw, ph); continue; }
+            render_opts_t o = { sc, RENDER_SHRINK_TRUE, 0, 1, wide_opt };
+            render_frame(f, &o, pic, pw);
+            if (s_sp_radar) {
+                radar_state_t rs;
+                memset(&rs, 0, sizeof(rs));
+                radar_snapshot(&rs);
+                if (rs.active) radar_draw(pic, pw, sc, &rs);
+            }
+            save(s_scale_shots[i].file, pic, pw, ph);
+            fprintf(stderr, "[scale-shot] frame %ld at %dx (%dx%d wide=%d) -> %s\n",
+                    frame, sc, pw, ph, wide_opt, s_scale_shots[i].file);
+            free(pic);
+        }
         if (!s_check_line_on && !s_bench_scale && s_shot_frame < 0 && s_motion_shot_frame < 0 && !s_nsp_shots && !s_sp_raw_fp) return;
     }
     if (s_nsp_shots || s_sp_raw_fp) {
-        if (!s_ndf_shots && !s_raw_fp) render_deflicker_push(f);
-        static uint32_t sp_a[640 * 448], sp_b[640 * 448], sp_split[1280 * 448];
-        render_opts_t o1 = { 2, RENDER_SHRINK_TRUE, 0, 1 };
+        if (!s_ndf_shots && !s_raw_fp && !s_nscale_shots) render_deflicker_push(f);
+        static uint32_t sp_a[WIDE_W * 2 * 448], sp_b[WIDE_W * 2 * 448], sp_split[WIDE_W * 4 * 448];
+        int wide_opt = widescreen_on() ? (widescreen_scene_wide() ? 1 : 2) : 0;
+        int gw = widescreen_on() ? WIDE_W : 320;
+        int pw = gw * 2, ph = 448;
+        render_opts_t o1 = { 2, RENDER_SHRINK_TRUE, 0, 1, wide_opt };
         int need_shot = 0;
         for (int i = 0; i < s_nsp_shots; i++) if (frame == s_sp_shots[i].frame) need_shot = 1;
         int need_raw = s_sp_raw_fp && frame >= s_sp_raw_from && frame <= s_sp_raw_to;
@@ -159,41 +191,41 @@ static void observe(long frame, const uint32_t *fb, void *user) {
             memset(&rs, 0, sizeof(rs));
             radar_snapshot(&rs);
             if (need_shot) {
-                render_frame(f, &o1, sp_a, 640);
-                memcpy(sp_b, sp_a, sizeof(sp_a));
-                if (rs.active) radar_draw(sp_b, 640, 2, &rs);
+                render_frame(f, &o1, sp_a, pw);
+                memcpy(sp_b, sp_a, (size_t)pw * (size_t)ph * 4);
+                if (rs.active) radar_draw(sp_b, pw, 2, &rs);
                 for (int i = 0; i < s_nsp_shots; i++) {
                     if (frame != s_sp_shots[i].frame) continue;
                     char p[1200];
                     if (s_sp_radar) {
                         snprintf(p, sizeof(p), "%s-f%ld.png", s_sp_shots[i].prefix, frame);
-                        save(p, sp_b, 640, 448);
+                        save(p, sp_b, pw, ph);
                     } else {
                         snprintf(p, sizeof(p), "%s-f%ld-before.png", s_sp_shots[i].prefix, frame);
-                        save(p, sp_a, 640, 448);
+                        save(p, sp_a, pw, ph);
                         snprintf(p, sizeof(p), "%s-f%ld-after.png", s_sp_shots[i].prefix, frame);
-                        save(p, sp_b, 640, 448);
+                        save(p, sp_b, pw, ph);
                     }
-                    fprintf(stderr, "[sprint] shot frame %ld (radar_active=%d ctrl=%d) -> %s\n",
-                            frame, rs.active, rs.controlled_idx, s_sp_shots[i].prefix);
+                    fprintf(stderr, "[sprint] shot frame %ld (%dx%d wide=%d radar_active=%d ctrl=%d) -> %s\n",
+                            frame, pw, ph, wide_opt, rs.active, rs.controlled_idx, s_sp_shots[i].prefix);
                 }
             }
             if (need_raw) {
-                render_frame(f, &o1, sp_a, 640);
+                render_frame(f, &o1, sp_a, pw);
                 if (s_sp_raw_mode == 0) {
-                    if (s_sp_radar && rs.active) radar_draw(sp_a, 640, 2, &rs);
-                    fwrite(sp_a, 4, 640 * 448, s_sp_raw_fp);
+                    if (s_sp_radar && rs.active) radar_draw(sp_a, pw, 2, &rs);
+                    fwrite(sp_a, 4, (size_t)pw * (size_t)ph, s_sp_raw_fp);
                 } else if (s_sp_raw_mode == 1) {
-                    if (rs.active) radar_draw(sp_a, 640, 2, &rs);
-                    fwrite(sp_a, 4, 640 * 448, s_sp_raw_fp);
+                    if (rs.active) radar_draw(sp_a, pw, 2, &rs);
+                    fwrite(sp_a, 4, (size_t)pw * (size_t)ph, s_sp_raw_fp);
                 } else {
-                    memcpy(sp_b, sp_a, sizeof(sp_a));
-                    if (rs.active) radar_draw(sp_b, 640, 2, &rs);
-                    for (int y = 0; y < 448; y++) {
-                        memcpy(sp_split + (size_t)y * 1280, sp_a + (size_t)y * 640, 640 * 4);
-                        memcpy(sp_split + (size_t)y * 1280 + 640, sp_b + (size_t)y * 640, 640 * 4);
+                    memcpy(sp_b, sp_a, (size_t)pw * (size_t)ph * 4);
+                    if (rs.active) radar_draw(sp_b, pw, 2, &rs);
+                    for (int y = 0; y < ph; y++) {
+                        memcpy(sp_split + (size_t)y * (size_t)(pw * 2), sp_a + (size_t)y * (size_t)pw, (size_t)pw * 4);
+                        memcpy(sp_split + (size_t)y * (size_t)(pw * 2) + pw, sp_b + (size_t)y * (size_t)pw, (size_t)pw * 4);
                     }
-                    fwrite(sp_split, 4, 1280 * 448, s_sp_raw_fp);
+                    fwrite(sp_split, 4, (size_t)pw * 2 * (size_t)ph, s_sp_raw_fp);
                 }
             }
         }
@@ -201,7 +233,7 @@ static void observe(long frame, const uint32_t *fb, void *user) {
     }
     if (s_bench_scale) {
         uint64_t t = SDL_GetTicksNS();
-        render_opts_t o = { s_bench_scale, RENDER_SHRINK_TRUE, getenv("SB2020_BENCH_CRT") != NULL, 0 };
+        render_opts_t o = { s_bench_scale, RENDER_SHRINK_TRUE, getenv("SB2020_BENCH_CRT") != NULL, 0, 0 };
         render_frame(f, &o, s_buf, 320 * s_bench_scale);
         s_bench_ns += SDL_GetTicksNS() - t;
         s_frames++;
@@ -211,7 +243,7 @@ static void observe(long frame, const uint32_t *fb, void *user) {
     if (frame == s_shot_frame) {
         static uint32_t big[320 * 4 * 224 * 4];
         char p[1200];
-        render_opts_t o = { 4, RENDER_SHRINK_ORIGINAL, 0, 0 };
+        render_opts_t o = { 4, RENDER_SHRINK_ORIGINAL, 0, 0, 0 };
         render_frame(f, &o, big, 1280);
         snprintf(p, sizeof(p), "%s-original.png", s_shot_file);
         save(p, big, 1280, 896);
@@ -230,7 +262,7 @@ static void observe(long frame, const uint32_t *fb, void *user) {
         static uint32_t a[640 * 448], b[640 * 448];
         const ng_video_frame_t *prev = motion_frame(0.0f, geom);
         for (int m = 0; m < 2; m++) {
-            render_opts_t o = { m + 1, m ? RENDER_SHRINK_TRUE : RENDER_SHRINK_ORIGINAL, 0, 0 };
+            render_opts_t o = { m + 1, m ? RENDER_SHRINK_TRUE : RENDER_SHRINK_ORIGINAL, 0, 0, 0 };
             render_frame(prev, &o, a, 320 * o.scale);
             render_frame_geom(prev, geom, &o, b, 320 * o.scale);
             s_motion_checked++;
@@ -240,7 +272,7 @@ static void observe(long frame, const uint32_t *fb, void *user) {
             static uint32_t big[1280 * 896];
             for (int i = 0; i < 4; i++) {
                 const ng_video_frame_t *v = motion_frame(i * 0.25f, geom);
-                render_opts_t o = { 4, RENDER_SHRINK_TRUE, 0, 0 };
+                render_opts_t o = { 4, RENDER_SHRINK_TRUE, 0, 0, 0 };
                 render_frame_geom(v, geom, &o, big, 1280);
                 char p[1200];
                 snprintf(p, sizeof(p), "%s-%d.png", s_motion_shot_file, i);
@@ -251,12 +283,12 @@ static void observe(long frame, const uint32_t *fb, void *user) {
     int shrunk = count_shrunk(f);
     if (shrunk) s_shrunk_frames++;
     if (shrunk > s_shrunk_max) { s_shrunk_max = shrunk; s_shrunk_max_frame = frame; }
-    static const render_opts_t one = { 1, RENDER_SHRINK_ORIGINAL, 0, 0 };
+    static const render_opts_t one = { 1, RENDER_SHRINK_ORIGINAL, 0, 0, 0 };
     render_frame(f, &one, s_buf, 320);
     if (memcmp(s_buf, fb, 320 * 224 * 4)) s_torn++;
     for (int m = 0; m < 2; m++) {
         if (m == 1 && shrunk) continue;
-        render_opts_t o = { 3, m ? RENDER_SHRINK_TRUE : RENDER_SHRINK_ORIGINAL, 0, 0 };
+        render_opts_t o = { 3, m ? RENDER_SHRINK_TRUE : RENDER_SHRINK_ORIGINAL, 0, 0, 0 };
         render_frame(f, &o, s_big, 960);
         s_scaled_checked[m]++;
         if (!blocks_match(s_buf, s_big)) {
@@ -341,6 +373,23 @@ int render_check_args(int *argc, char **argv) {
                 s_sp_raw_mode = !strncmp(c1 + 1, "after:", 6) ? 1 : !strncmp(c1 + 1, "split:", 6) ? 2 : 0;
                 s_sp_raw_fp = fopen(c2 + 1, "wb");
                 if (!s_sp_raw_fp) fprintf(stderr, "[sprint] cannot open %s\n", c2 + 1);
+                on = 1;
+            }
+            continue;
+        }
+        if (!strcmp(argv[i], "--scale-shot") && i + 1 < *argc && s_nscale_shots < 16) {
+            const char *arg = argv[++i];
+            const char *c1 = strchr(arg, ':');
+            const char *c2 = c1 ? strchr(c1 + 1, ':') : NULL;
+            if (c1 && c2) {
+                long fr = atol(arg);
+                int sc = atoi(c1 + 1);
+                if (sc < 1) sc = 1;
+                if (sc > RENDER_MAX_SCALE) sc = RENDER_MAX_SCALE;
+                s_scale_shots[s_nscale_shots].frame = fr;
+                s_scale_shots[s_nscale_shots].scale = sc;
+                s_scale_shots[s_nscale_shots].file = c2 + 1;
+                s_nscale_shots++;
                 on = 1;
             }
             continue;

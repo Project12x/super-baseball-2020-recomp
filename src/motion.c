@@ -18,6 +18,7 @@
  * object) stays where it is in P.
  */
 #include "motion.h"
+#include "widescreen.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -69,7 +70,8 @@ static int chains(const uint16_t *v, chain_t *out, int *chain_of_head) {
         c->zx[c->len] = (zoom >> 8) & 0x0F;
         int x = c->x[c->len];
         c->len++;
-        if (c->rows && !c->vis && !(x >= 0x140 && x <= 0x1F0)) {
+        int off = widescreen_on() ? (x >= 373 && x <= 443) : (x >= 0x140 && x <= 0x1F0);
+        if (c->rows && !c->vis && !off) {
             int h = (c->rows > 0x20 ? 0x20 : c->rows) * 16;
             if (((16 - c->y) & 0x1FF) < h || ((c->y - 16) & 0x1FF) < 224) c->vis = 1;
         }

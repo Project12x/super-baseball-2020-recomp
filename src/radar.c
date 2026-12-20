@@ -2,6 +2,8 @@
 #include "radar.h"
 #include "switcher.h"
 #include "switcher_logic.h"
+#include "widescreen.h"
+#include "widescreen_logic.h"
 #include <neogeorecomp/bus.h>
 #include <string.h>
 
@@ -57,6 +59,13 @@ void radar_snapshot(radar_state_t *out) {
     }
 
     out->active = 1;
+    if (widescreen_scene_wide()) {
+        out->view_w = WIDE_W;
+        out->view_margin = WIDE_MARGIN;
+    } else {
+        out->view_w = RADAR_GAME_W;
+        out->view_margin = 0;
+    }
     out->cam_x = (int16_t)ng_r16(CAM_X);
     out->cam_y = (int16_t)ng_r16(CAM_Y);
     out->ball_x = (int16_t)ng_r16(ball + 0x10);

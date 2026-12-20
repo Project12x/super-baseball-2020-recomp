@@ -187,11 +187,12 @@ void radar_project_screen(int16_t fx, int16_t fy, int16_t fz, int16_t cam_x, int
     if (sy) *sy = ((int)fy >> 1) - ((int)fz >> 1) - (int)cam_y;
 }
 
-int radar_edge_marker(int sx, int sy, int *ex, int *ey, float *dx, float *dy) {
-    if (sx >= 4 && sx <= RADAR_GAME_W - 4 && sy >= 4 && sy <= RADAR_GAME_H - 4) {
+static int edge_marker_view(int sx, int sy, int view_w, int view_margin, int radar_x,
+                            int *ex, int *ey, float *dx, float *dy) {
+    if (sx >= 4 && sx <= view_w - 4 && sy >= 4 && sy <= RADAR_GAME_H - 4) {
         return 0;
     }
-    const float cx = RADAR_GAME_W * 0.5f;
+    const float cx = view_w * 0.5f;
     const float cy = RADAR_GAME_H * 0.5f;
     float vx = (float)sx - cx;
     float vy = (float)sy - cy;
@@ -199,27 +200,26 @@ int radar_edge_marker(int sx, int sy, int *ex, int *ey, float *dx, float *dy) {
     if (len < 0.001f) { vx = 0.0f; vy = 1.0f; len = 1.0f; }
     float ux = vx / len, uy = vy / len;
 
-    /* Intersect ray from screen center with margin rectangle [8..312] x [8..216]. */
     float t_best = 1e9f;
-    const float left = 8.0f, right = RADAR_GAME_W - 8.0f;
+    const float left = 8.0f, right = (float)view_w - 8.0f;
     const float top = 8.0f, bottom = RADAR_GAME_H - 8.0f;
     if (ux > 1e-4f)  { float t = (right - cx) / ux;  if (t > 0 && t < t_best) t_best = t; }
     if (ux < -1e-4f) { float t = (left - cx) / ux;   if (t > 0 && t < t_best) t_best = t; }
     if (uy > 1e-4f)  { float t = (bottom - cy) / uy; if (t > 0 && t < t_best) t_best = t; }
     if (uy < -1e-4f) { float t = (top - cy) / uy;    if (t > 0 && t < t_best) t_best = t; }
 
-    int mx = clamp_int((int)lroundf(cx + ux * t_best), 8, RADAR_GAME_W - 8);
+    int mx = clamp_int((int)lroundf(cx + ux * t_best), 8, view_w - 8);
     int my = clamp_int((int)lroundf(cy + uy * t_best), 8, RADAR_GAME_H - 8);
 
-    /* Push out of top-left scoreboard [0..76] x [0..78]. */
-    if (mx < 76 && my < 78) {
-        if (78 - my <= 76 - mx) my = 82;
-        else mx = 80;
+    /* Push out of top-left scoreboard [margin..margin+76] x [0..78]. */
+    if (mx >= view_margin - 4 && mx < view_margin + 76 && my < 78) {
+        if (78 - my <= (view_margin + 76) - mx) my = 82;
+        else mx = view_margin + 80;
     }
-    /* Push out of top-right radar [236..320] x [0..82]. */
-    if (mx > 236 && my < 82) {
-        if (82 - my <= mx - 236) my = 86;
-        else mx = 232;
+    /* Push out of top-right radar [radar_x-4..view_w] x [0..82]. */
+    if (mx > radar_x - 4 && my < 82) {
+        if (82 - my <= mx - (radar_x - 4)) my = 86;
+        else mx = radar_x - 8;
     }
 
     if (ex) *ex = mx;
@@ -229,14 +229,18 @@ int radar_edge_marker(int sx, int sy, int *ex, int *ey, float *dx, float *dy) {
     return 1;
 }
 
-static void draw_outfield_arc(uint32_t *px, int stride, int w, int h, int scale) {
+int radar_edge_marker(int sx, int sy, int *ex, int *ey, float *dx, float *dy) {
+    return edge_marker_view(sx, sy, RADAR_GAME_W, 0, RADAR_X, ex, ey, dx, dy);
+}
+
+static void draw_outfield_arc(uint32_t *px, int stride, int w, int h, int scale, int dx_off) {
     /* Smooth polygonal outfield wall: LF foul pole -> LCF -> CF -> RCF -> RF foul pole. */
     static const int16_t wall_x[5] = { 0x140, 0x380, 0x700, 0xA80, 0xCC0 };
     static const int16_t wall_y[5] = { 0x940, 0x480, 0x300, 0x480, 0x940 };
     int wx[5], wy[5];
     for (int i = 0; i < 5; i++) {
         radar_map_point(wall_x[i], wall_y[i], &wx[i], &wy[i]);
-        wx[i] *= scale;
+        wx[i] = (wx[i] + dx_off) * scale;
         wy[i] *= scale;
     }
     for (int i = 0; i < 4; i++) {
@@ -245,7 +249,7 @@ static void draw_outfield_arc(uint32_t *px, int stride, int w, int h, int scale)
     /* Foul lines from home plate to foul poles. */
     int hx, hy;
     radar_map_point(0x700, 0xF00, &hx, &hy);
-    hx *= scale; hy *= scale;
+    hx = (hx + dx_off) * scale; hy *= scale;
     draw_line(px, stride, w, h, hx, hy, wx[0], wy[0], COL_LINE, 210);
     draw_line(px, stride, w, h, hx, hy, wx[4], wy[4], COL_LINE, 210);
 }
@@ -284,11 +288,15 @@ static void draw_edge_arrow(uint32_t *px, int stride, int w, int h, int scale,
 }
 
 void radar_draw(uint32_t *pixels, int stride, int scale, const radar_state_t *st) {
-    if (!pixels || !st || !st->active || scale < 1 || scale > 4) return;
-    int w = RADAR_GAME_W * scale;
+    if (!pixels || !st || !st->active || scale < 1 || scale > 8) return;
+    int view_w = st->view_w > 0 ? st->view_w : RADAR_GAME_W;
+    int view_margin = st->view_w > 0 ? st->view_margin : 0;
+    int radar_x = view_w - RADAR_W - 8;
+    int dx_off = radar_x - RADAR_X;
+    int w = view_w * scale;
     int h = RADAR_GAME_H * scale;
 
-    int rx0 = RADAR_X * scale, ry0 = RADAR_Y * scale;
+    int rx0 = radar_x * scale, ry0 = RADAR_Y * scale;
     int rw = RADAR_W * scale, rh = RADAR_H * scale;
 
     /* 1. Translucent radar background and 1px border. */
@@ -296,14 +304,14 @@ void radar_draw(uint32_t *pixels, int stride, int scale, const radar_state_t *st
     draw_rect_outline(pixels, stride, w, h, rx0, ry0, rx0 + rw - 1, ry0 + rh - 1, COL_BORDER, 235);
 
     /* 2. Outfield wall, foul lines, infield diamond, mound. */
-    draw_outfield_arc(pixels, stride, w, h, scale);
+    draw_outfield_arc(pixels, stride, w, h, scale, dx_off);
 
     static const int16_t base_x[4] = { 0x700, 0x900, 0x700, 0x500 };
     static const int16_t base_y[4] = { 0xF00, 0xD00, 0xB00, 0xD00 };
     int bx[4], by[4];
     for (int i = 0; i < 4; i++) {
         radar_map_point(base_x[i], base_y[i], &bx[i], &by[i]);
-        bx[i] *= scale;
+        bx[i] = (bx[i] + dx_off) * scale;
         by[i] *= scale;
     }
     for (int i = 0; i < 4; i++) {
@@ -312,13 +320,13 @@ void radar_draw(uint32_t *pixels, int stride, int scale, const radar_state_t *st
     }
     int mdx, mdy;
     radar_map_point(0x700, 0xCF0, &mdx, &mdy);
-    draw_dot(pixels, stride, w, h, mdx * scale, mdy * scale, (scale > 1) ? 1 : 0, COL_DIAMOND, 0);
+    draw_dot(pixels, stride, w, h, (mdx + dx_off) * scale, mdy * scale, (scale > 1) ? 1 : 0, COL_DIAMOND, 0);
 
     /* 3. Camera viewport rectangle in translucent white. */
     int vx0, vy0, vx1, vy1;
-    radar_map_point(st->cam_x, (int16_t)(st->cam_y * 2), &vx0, &vy0);
-    radar_map_point((int16_t)(st->cam_x + RADAR_GAME_W), (int16_t)((st->cam_y + RADAR_GAME_H) * 2), &vx1, &vy1);
-    draw_rect_outline(pixels, stride, w, h, vx0 * scale, vy0 * scale, vx1 * scale, vy1 * scale, COL_VIEW, 95);
+    radar_map_point((int16_t)(st->cam_x - view_margin), (int16_t)(st->cam_y * 2), &vx0, &vy0);
+    radar_map_point((int16_t)(st->cam_x - view_margin + view_w), (int16_t)((st->cam_y + RADAR_GAME_H) * 2), &vx1, &vy1);
+    draw_rect_outline(pixels, stride, w, h, (vx0 + dx_off) * scale, vy0 * scale, (vx1 + dx_off) * scale, vy1 * scale, COL_VIEW, 95);
 
     /* 4. Base squares (highlight target base in gold on throws). */
     for (int i = 0; i < 4; i++) {
@@ -332,7 +340,7 @@ void radar_draw(uint32_t *pixels, int stride, int scale, const radar_state_t *st
     if (st->ball_kind == 1 && !st->ball_down) {
         int lx, ly;
         radar_map_point(st->land_x, st->land_y, &lx, &ly);
-        lx *= scale; ly *= scale;
+        lx = (lx + dx_off) * scale; ly *= scale;
         int arm = 2 * scale;
         draw_line(pixels, stride, w, h, lx - arm, ly - arm, lx + arm, ly + arm, COL_GOLD, 245);
         draw_line(pixels, stride, w, h, lx - arm, ly + arm, lx + arm, ly - arm, COL_GOLD, 245);
@@ -343,14 +351,14 @@ void radar_draw(uint32_t *pixels, int stride, int scale, const radar_state_t *st
         if (!st->runners[i].active) continue;
         int mx, my;
         radar_map_point(st->runners[i].x, st->runners[i].y, &mx, &my);
-        draw_dot(pixels, stride, w, h, mx * scale, my * scale, scale + (scale >= 2 ? 0 : 0), COL_RUNNER, COL_DARK);
+        draw_dot(pixels, stride, w, h, (mx + dx_off) * scale, my * scale, scale, COL_RUNNER, COL_DARK);
     }
 
     /* 7. Nine fielders (cyan; controlled/chaser highlighted in gold; holder gets white ring). */
     for (int i = 0; i < 9; i++) {
         int mx, my;
         radar_map_point(st->fielders[i].x, st->fielders[i].y, &mx, &my);
-        int cx = mx * scale, cy = my * scale;
+        int cx = (mx + dx_off) * scale, cy = my * scale;
         int is_ctrl = (i == st->controlled_idx);
         int is_chaser = is_ctrl || ((st->chaser_mask & (1u << i)) != 0);
         int r = is_ctrl ? (scale + (scale >= 2 ? 1 : 0)) : scale;
@@ -365,7 +373,7 @@ void radar_draw(uint32_t *pixels, int stride, int scale, const radar_state_t *st
     {
         int mx, my;
         radar_map_point(st->ball_x, st->ball_y, &mx, &my);
-        draw_dot(pixels, stride, w, h, mx * scale, my * scale, (scale >= 2) ? (scale - 1) : 1, COL_BALL, COL_DARK);
+        draw_dot(pixels, stride, w, h, (mx + dx_off) * scale, my * scale, (scale >= 2) ? (scale - 1) : 1, COL_BALL, COL_DARK);
     }
 
     /* 9. On-screen controlled fielder caret. */
@@ -373,7 +381,8 @@ void radar_draw(uint32_t *pixels, int stride, int scale, const radar_state_t *st
         int sx, sy;
         radar_project_screen(st->fielders[st->controlled_idx].x, st->fielders[st->controlled_idx].y, 0,
                              st->cam_x, st->cam_y, &sx, &sy);
-        if (sx >= 4 && sx <= RADAR_GAME_W - 4 && sy >= 4 && sy <= RADAR_GAME_H - 4) {
+        sx += view_margin;
+        if (sx >= 4 && sx <= view_w - 4 && sy >= 4 && sy <= RADAR_GAME_H - 4) {
             float cx = (float)(sx * scale);
             float cy = (float)((sy - 26) * scale);
             if (cy < 4.0f * (float)scale) cy = 4.0f * (float)scale;
@@ -397,7 +406,8 @@ void radar_draw(uint32_t *pixels, int stride, int scale, const radar_state_t *st
         int sx, sy, ex, ey;
         float ux, uy;
         radar_project_screen(st->fielders[i].x, st->fielders[i].y, 0, st->cam_x, st->cam_y, &sx, &sy);
-        if (radar_edge_marker(sx, sy, &ex, &ey, &ux, &uy)) {
+        sx += view_margin;
+        if (edge_marker_view(sx, sy, view_w, view_margin, radar_x, &ex, &ey, &ux, &uy)) {
             draw_edge_arrow(pixels, stride, w, h, scale, ex, ey, ux, uy, 6.0f, COL_GOLD, k_pos_glyph_char[i]);
         }
     }
@@ -413,8 +423,9 @@ void radar_draw(uint32_t *pixels, int stride, int scale, const radar_state_t *st
         int sx, sy, ex, ey;
         float ux, uy;
         radar_project_screen(st->fielders[i].x, st->fielders[i].y, 0, st->cam_x, st->cam_y, &sx, &sy);
-        if (!radar_edge_marker(sx, sy, &ex, &ey, &ux, &uy)) continue;
-        int ddx = sx - RADAR_GAME_W / 2;
+        sx += view_margin;
+        if (!edge_marker_view(sx, sy, view_w, view_margin, radar_x, &ex, &ey, &ux, &uy)) continue;
+        int ddx = sx - view_w / 2;
         int ddy = sy - RADAR_GAME_H / 2;
         cand[ncand] = i;
         cd2[ncand] = ddx * ddx + ddy * ddy;
@@ -436,7 +447,8 @@ void radar_draw(uint32_t *pixels, int stride, int scale, const radar_state_t *st
         int sx, sy, ex, ey;
         float ux, uy;
         radar_project_screen(st->fielders[i].x, st->fielders[i].y, 0, st->cam_x, st->cam_y, &sx, &sy);
-        if (radar_edge_marker(sx, sy, &ex, &ey, &ux, &uy)) {
+        sx += view_margin;
+        if (edge_marker_view(sx, sy, view_w, view_margin, radar_x, &ex, &ey, &ux, &uy)) {
             draw_edge_arrow(pixels, stride, w, h, scale, ex, ey, ux, uy, 4.0f, COL_FIELDER, 0);
         }
     }
