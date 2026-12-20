@@ -110,13 +110,23 @@ int main(void) {
                 }
             }
         }
-        check(inside_map > 400, "floating field map rendered at 2x");
+        check(inside_map > 300, "floating back-wall field map rendered at 2x");
         check(outside_map > 20, "off-screen arrows rendered outside field map");
         check(has_white && has_black, "white wall arc and black outline present");
-        /* Open outfield interior pixel stays completely transparent (0). */
+        /* Open outfield interior and side-wall midpoint stay completely transparent (0). */
         check(buf[76 * 2 * 640 + (264 - 16) * 2] == 0, "outfield interior left completely transparent");
+        check(buf[99 * 2 * 640 + (264 - 40) * 2] == 0, "no side wall drawn between 3B and LF pole");
         /* Clear pixel along native 3B-Home path must stay untouched (0). */
         check(buf[117 * 2 * 640 + (264 - 13) * 2] == 0, "native diamond interior pixel left untouched");
+        /* Pitcher and stationary basemen hidden from the diamond; outfielders LF/CF visible. */
+        check(buf[111 * 2 * 640 + 264 * 2] == 0 &&
+              buf[124 * 2 * 640 + 264 * 2] == 0 &&
+              buf[112 * 2 * 640 + 290 * 2] == 0 &&
+              buf[112 * 2 * 640 + 238 * 2] == 0,
+              "pitcher, catcher, 1B and 3B hidden from diamond");
+        check(buf[88 * 2 * 640 + 238 * 2] == 0xFF38D8FFu &&
+              buf[70 * 2 * 640 + 264 * 2] == 0xFFFFFFFFu,
+              "outfielders LF (cyan) and controlled CF (white shine) rendered");
     }
 
     /* 5. Widescreen Centered (cx=317) vs Anchored (cx=370) CF wall alignment checks. */

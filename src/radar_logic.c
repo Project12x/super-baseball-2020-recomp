@@ -80,36 +80,6 @@ static int in_native_diamond(int gx, int gy, int map_cx) {
     return nd <= 1.02f;
 }
 
-static void draw_gline_masked(uint32_t *px, int stride, int w, int h, int scale, int map_cx,
-                              int x0, int y0, int x1, int y1, uint32_t rgb) {
-    int dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
-    int dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
-    int err = dx + dy;
-    for (;;) {
-        if (!in_native_diamond(x0, y0, map_cx)) {
-            put_gpx(px, stride, w, h, scale, x0, y0, rgb);
-        }
-        if (x0 == x1 && y0 == y1) break;
-        int e2 = 2 * err;
-        if (e2 >= dy) { err += dy; x0 += sx; }
-        if (e2 <= dx) { err += dx; y0 += sy; }
-    }
-}
-
-static void draw_gline_outlined_outside_diamond(uint32_t *px, int stride, int w, int h, int scale, int map_cx,
-                                                int x0, int y0, int x1, int y1,
-                                                uint32_t fg, uint32_t bevel, uint32_t out_col) {
-    draw_gline_masked(px, stride, w, h, scale, map_cx, x0 - 1, y0, x1 - 1, y1, out_col);
-    draw_gline_masked(px, stride, w, h, scale, map_cx, x0 + 1, y0, x1 + 1, y1, out_col);
-    draw_gline_masked(px, stride, w, h, scale, map_cx, x0, y0 - 1, x1, y1 - 1, out_col);
-    draw_gline_masked(px, stride, w, h, scale, map_cx, x0, y0 + 1, x1, y1 + 1, out_col);
-    if (bevel) {
-        draw_gline_masked(px, stride, w, h, scale, map_cx, x0, y0 + 1, x1, y1 + 1, bevel);
-        draw_gline_masked(px, stride, w, h, scale, map_cx, x0, y0 + 2, x1, y1 + 2, out_col);
-    }
-    draw_gline_masked(px, stride, w, h, scale, map_cx, x0, y0, x1, y1, fg);
-}
-
 static void draw_grect_dashed_outside_diamond(uint32_t *px, int stride, int w, int h, int scale, int map_cx,
                                               int x0, int y0, int x1, int y1, uint32_t rgb, int alpha) {
     if (x0 > x1) { int t = x0; x0 = x1; x1 = t; }
@@ -305,66 +275,58 @@ static void draw_edge_arrow(uint32_t *px, int stride, int w, int h, int scale,
     }
 }
 
-static void draw_hr_zone_seg(uint32_t *px, int stride, int w, int h, int scale, int map_cx,
-                             int x0, int y0, int x1, int y1) {
-    int dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
-    int dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
-    int err = dx + dy;
-    for (;;) {
-        if (abs(x0 - map_cx) <= 16 && !in_native_diamond(x0, y0 + 1, map_cx)) {
-            uint32_t hz = ((x0 & 2) == 0) ? COL_NG_RED : COL_NG_GOLD;
-            put_gpx(px, stride, w, h, scale, x0, y0 + 1, hz);
+/* Draws a smooth, pixel-clean back-wall-only stadium arc (no side foul lines)
+ * matching the native 0x04B34A diamond's uniform 1px black-outlined white art
+ * with a gray inner bevel and subtle center-field HR Zone accent. */
+static void draw_stadium_back_wall(uint32_t *px, int stride, int w, int h, int scale, int map_cx) {
+    enum { X_PAD = 52, Y_MIN = 49, Y_MAX = 93, GW = X_PAD * 2 + 1, GH = Y_MAX - Y_MIN + 1 };
+    uint8_t cell[GH * GW];
+    memset(cell, 0, sizeof(cell));
+
+    int prev_y = -1;
+    for (int dx = -50; dx <= 50; dx++) {
+        float t = (float)dx / 50.0f;
+        int cur_y = (int)lroundf(52.0f + 37.0f * t * t);
+        int cx = dx + X_PAD;
+        int y_lo = (prev_y >= 0 && prev_y < cur_y) ? prev_y : cur_y;
+        int y_hi = (prev_y >= 0 && prev_y > cur_y) ? prev_y : cur_y;
+        for (int gy = y_lo; gy <= y_hi; gy++) {
+            int ry = gy - Y_MIN;
+            if (ry >= 0 && ry < GH) cell[ry * GW + cx] = 2; /* white core */
         }
-        if (x0 == x1 && y0 == y1) break;
-        int e2 = 2 * err;
-        if (e2 >= dy) { err += dy; x0 += sx; }
-        if (e2 <= dx) { err += dx; y0 += sy; }
-    }
-}
-
-/* Draws the floating, completely transparent outfield extension: black-outlined
- * white foul lines, curved outfield wall arc with gray inner bevel, and subtle
- * center-field HR Zone accent strictly outside the native diamond. */
-static void draw_anchored_outfield(uint32_t *px, int stride, int w, int h, int scale,
-                                   int map_cx, int dx_off) {
-    static const int16_t arc_x[9] = {
-        0x140, 0x220, 0x380, 0x540, 0x700, 0x8C0, 0xA80, 0xBE0, 0xCC0
-    };
-    static const int16_t arc_y[9] = {
-        0x940, 0x6A0, 0x480, 0x360, 0x300, 0x360, 0x480, 0x6A0, 0x940
-    };
-    int wx[12], wy[12];
-    wx[0]  = map_cx;      wy[0]  = 124;
-    wx[1]  = map_cx - 30; wy[1]  = 108;
-    for (int i = 0; i < 9; i++) {
-        radar_map_point(arc_x[i], arc_y[i], &wx[i + 2], &wy[i + 2]);
-        wx[i + 2] += dx_off;
-    }
-    wx[11] = map_cx + 30; wy[11] = 108;
-
-    /* Foul-line extensions & curved outfield wall arc in matching 0x04B34A style. */
-    draw_gline_outlined_outside_diamond(px, stride, w, h, scale, map_cx,
-                                        wx[1], wy[1], wx[2], wy[2],
-                                        COL_NG_WHITE, 0, COL_NG_BLACK);
-    draw_gline_outlined_outside_diamond(px, stride, w, h, scale, map_cx,
-                                        wx[11], wy[11], wx[10], wy[10],
-                                        COL_NG_WHITE, 0, COL_NG_BLACK);
-    for (int i = 2; i < 10; i++) {
-        draw_gline_masked(px, stride, w, h, scale, map_cx, wx[i] - 1, wy[i],     wx[i + 1] - 1, wy[i + 1],     COL_NG_BLACK);
-        draw_gline_masked(px, stride, w, h, scale, map_cx, wx[i] + 1, wy[i],     wx[i + 1] + 1, wy[i + 1],     COL_NG_BLACK);
-        draw_gline_masked(px, stride, w, h, scale, map_cx, wx[i],     wy[i] - 1, wx[i + 1],     wy[i + 1] - 1, COL_NG_BLACK);
-        draw_gline_masked(px, stride, w, h, scale, map_cx, wx[i],     wy[i] + 2, wx[i + 1],     wy[i + 1] + 2, COL_NG_BLACK);
-    }
-    for (int i = 2; i < 10; i++) {
-        draw_gline_masked(px, stride, w, h, scale, map_cx, wx[i], wy[i] + 1, wx[i + 1], wy[i + 1] + 1, COL_NG_BASE_SH);
-    }
-    for (int i = 2; i < 10; i++) {
-        draw_gline_masked(px, stride, w, h, scale, map_cx, wx[i], wy[i], wx[i + 1], wy[i + 1], COL_NG_WHITE);
+        int by = cur_y + 1 - Y_MIN;
+        if (by >= 0 && by < GH && cell[by * GW + cx] == 0) {
+            if (abs(dx) <= 16) cell[by * GW + cx] = ((dx & 2) == 0) ? 4 : 5; /* HR Zone red/gold */
+            else               cell[by * GW + cx] = 3; /* gray inner bevel */
+        }
+        prev_y = cur_y;
     }
 
-    /* Subtle HR Zone accent immediately below the center-field white wall arc. */
-    for (int i = 4; i <= 7; i++) {
-        draw_hr_zone_seg(px, stride, w, h, scale, map_cx, wx[i], wy[i], wx[i + 1], wy[i + 1]);
+    /* Uniform 4-connected 1px black outline around the arc (no side walls). */
+    for (int ry = 0; ry < GH; ry++) {
+        for (int cx = 0; cx < GW; cx++) {
+            if (cell[ry * GW + cx] != 0) continue;
+            int adj = (cx > 0      && cell[ry * GW + (cx - 1)] >= 2) ||
+                      (cx + 1 < GW && cell[ry * GW + (cx + 1)] >= 2) ||
+                      (ry > 0      && cell[(ry - 1) * GW + cx] >= 2) ||
+                      (ry + 1 < GH && cell[(ry + 1) * GW + cx] >= 2);
+            if (adj) cell[ry * GW + cx] = 1;
+        }
+    }
+
+    for (int ry = 0; ry < GH; ry++) {
+        int gy = Y_MIN + ry;
+        for (int cx = 0; cx < GW; cx++) {
+            uint8_t v = cell[ry * GW + cx];
+            if (!v) continue;
+            int gx = map_cx + cx - X_PAD;
+            if (in_native_diamond(gx, gy, map_cx)) continue;
+            uint32_t col = (v == 1) ? COL_NG_BLACK :
+                           (v == 2) ? COL_NG_WHITE :
+                           (v == 3) ? COL_NG_BASE_SH :
+                           (v == 4) ? COL_NG_RED : COL_NG_GOLD;
+            put_gpx(px, stride, w, h, scale, gx, gy, col);
+        }
     }
 }
 
@@ -429,8 +391,8 @@ void radar_draw(uint32_t *pixels, int stride, int scale, const radar_state_t *st
     int w = view_w * scale;
     int h = RADAR_GAME_H * scale;
 
-    /* 1. Floating transparent outfield foul lines, curved wall arc & HR Zone anchored to native diamond. */
-    draw_anchored_outfield(pixels, stride, w, h, scale, map_cx, dx_off);
+    /* 1. Floating transparent back-wall-only stadium arc anchored above the native diamond. */
+    draw_stadium_back_wall(pixels, stride, w, h, scale, map_cx);
 
     /* Base coordinates anchored to native 0x04B34A base bags. */
     static const int16_t base_x[4] = { 0x700, 0x900, 0x700, 0x500 };
@@ -472,14 +434,16 @@ void radar_draw(uint32_t *pixels, int stride, int scale, const radar_state_t *st
         }
     }
 
-    /* 5. Nine fielders (cyan; controlled/chaser gold with full black outline; white ring if holding ball).
-     *    Runners are intentionally NOT redrawn — native animated runner sprites remain visible. */
+    /* 5. Outfielders (LF/CF/RF) plus any infielder actively fielding outside the native diamond.
+     *    Pitcher, stationary basemen and runners are intentionally hidden so the native diamond stays clean. */
     for (int i = 0; i < 9; i++) {
         int mx, my;
         radar_map_point(st->fielders[i].x, st->fielders[i].y, &mx, &my);
         int cx = mx + dx_off, cy = my;
         int is_ctrl = (i == st->controlled_idx);
         int is_chaser = is_ctrl || ((st->chaser_mask & (1u << i)) != 0);
+        int is_active = is_chaser || (i == st->holder_idx);
+        if (i <= 5 && (!is_active || in_native_diamond(cx, cy, map_cx))) continue;
         if (i == st->holder_idx) {
             for (int dy = -3; dy <= 3; dy++) {
                 for (int dx = -3; dx <= 3; dx++) {
