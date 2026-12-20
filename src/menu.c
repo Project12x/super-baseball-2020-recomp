@@ -1,6 +1,7 @@
 /* menu.c — the menu, messages and the mouse's menu button (see menu.h). */
 #include "menu.h"
 #include "coverage.h"
+#include "throws.h"
 #include "achievements.h"
 #include "input.h"
 #include "launcher.h"
@@ -37,7 +38,7 @@ static float s_left_arrow[MAX_ITEMS], s_arrow_w;   /* where each row's "<" is */
 enum {
     I_RESUME = 1, I_DISPLAY, I_SOUND, I_CTRL1, I_CTRL2, I_QUIT, I_BACK,
     I_WINDOW, I_SHAPE, I_FILTER, I_INTEGER, I_PACING, I_VSYNC, I_MUSIC, I_EFFECTS, I_DEFAULTS,
-    I_RESOLUTION, I_SHRINK, I_MOTION, I_LANGUAGE, I_ACHIEVEMENTS, I_POPUPS, I_HOWTO, I_FIELDING,
+    I_RESOLUTION, I_SHRINK, I_MOTION, I_LANGUAGE, I_ACHIEVEMENTS, I_POPUPS, I_HOWTO, I_FIELDING, I_THROWS,
     I_BIND0 = 100, I_ACH0 = 200, I_INFO0 = 300
 };
 
@@ -172,6 +173,11 @@ static void build(void) {
                      "infielder takes the ball and first base is always covered. From the next batted ball." :
                      "The game's own fielding: one of ten set plays, picked by the ball's direction alone.")->value,
                  160, "%s", coverage_on() ? "Improved" : "Original");
+        snprintf(add(K_CHOICE, I_THROWS, "Throw interceptions", throws_on() ?
+                     "Only the intended base fielder (or an active human cutoff) catches a thrown ball in "
+                     "flight. Overthrown or loose balls can still be recovered by anyone." :
+                     "Original: any fielder passing near a thrown ball (especially the pitcher) can snatch it.")->value,
+                 160, "%s", throws_on() ? "Fixed" : "Original");
         add(K_ACTION, I_QUIT, "Quit Game", "Saves the settings and the memory card, and quits.");
         break;
     case P_DISPLAY: {
@@ -354,6 +360,12 @@ static void change(int dir) {
     case I_FIELDING:
         coverage_set(!coverage_on());
         settings_set_int("fix_infield_coverage", coverage_on());
+        settings_save();
+        build();
+        return;
+    case I_THROWS:
+        throws_set(!throws_on());
+        settings_set_int("fix_throws", throws_on());
         settings_save();
         build();
         return;

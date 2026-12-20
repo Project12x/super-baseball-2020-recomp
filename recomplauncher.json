@@ -66,6 +66,17 @@
       "defaults": { "fix_infield_coverage": "0" }
     },
     {
+      "id": "fix_throws",
+      "label": "Throw Interceptions",
+      "group": "Gameplay",
+      "help": "Fixed prevents stray fielders (such as the pitcher) from snatching throws meant for another base. Original is the game's own behavior.",
+      "choices": [
+        { "label": "Original", "set": { "fix_throws": "0" } },
+        { "label": "Fixed", "set": { "fix_throws": "1" } }
+      ],
+      "defaults": { "fix_throws": "0" }
+    },
+    {
       "id": "fullscreen",
       "label": "Window Mode",
       "group": "Display",

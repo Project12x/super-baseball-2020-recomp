@@ -6,7 +6,7 @@
 # the menu with the keys, binds R1 to A with the pad, turns achievement
 # pop-ups off, switches Fielding to Improved, and quits from the menu (the
 # moves follow the main menu's rows: Resume, How to Play, Display, Sound,
-# Controls 1 and 2, Achievements, Language, Fielding, Quit Game).
+# Controls 1 and 2, Achievements, Language, Fielding, Throw interceptions, Quit Game).
 # Then 12 seconds as if on a 240 Hz display: in-between frames, four presents
 # a game frame, each a quarter of the way further.
 set -eu
@@ -21,7 +21,7 @@ events="900:pad:start,960:key:F12"
 events="$events,1000:key:Escape,1010:key:Down,1013:key:Down,1016:key:Down,1020:key:Return,1030:key:Left,1040:key:Escape"
 events="$events,1050:pad:dpdown,1060:pad:a,1070:pad:dpdown,1075:pad:dpdown,1080:pad:dpdown,1085:pad:dpdown"
 events="$events,1100:pad:a,1110:pad:rightshoulder,1130:pad:b,1134:key:Down,1136:key:Down,1138:key:Return,1140:key:Return"
-events="$events,1142:key:Escape,1144:key:Down,1146:key:Down,1148:key:Return,1152:key:Down,1156:key:Return"
+events="$events,1142:key:Escape,1144:key:Down,1146:key:Down,1148:key:Return,1152:key:Down,1154:key:Down,1158:key:Return"
 
 SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy \
 SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0x054c/0x0ce6 \

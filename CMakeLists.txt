@@ -59,7 +59,7 @@ target_link_libraries(sb2020_recomp PRIVATE m68krecomp_core sb2020_disclib)
 set(GAME_SOURCES src/main.c src/window.c src/input.c src/menu.c src/settings.c src/log_file.c
     src/render.c src/render_check.c src/motion.c src/explore.c
     src/achievements.c src/ach_logic.c src/launcher.c src/season.c
-    mods/coverage.c mods/coverage_logic.c)
+    mods/coverage.c mods/coverage_logic.c mods/throws.c mods/throws_logic.c)
 
 # The runtime for the kit: the game's own sources, expecting the generated table at link time
 add_library(sb2020_runtime STATIC ${GAME_SOURCES})
@@ -168,6 +168,9 @@ add_test(NAME achievements COMMAND sb2020_ach_test)
 add_executable(sb2020_coverage_test tests/coverage_test.c mods/coverage_logic.c)
 target_include_directories(sb2020_coverage_test PRIVATE mods)
 add_test(NAME coverage COMMAND sb2020_coverage_test)
+add_executable(sb2020_throws_test tests/throws_test.c mods/throws_logic.c)
+target_include_directories(sb2020_throws_test PRIVATE mods)
+add_test(NAME throws COMMAND sb2020_throws_test)
 
 if(SB2020_DISC OR SB2020_GAME_DIR)
     if(SB2020_DISC)

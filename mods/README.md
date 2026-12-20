@@ -4,10 +4,10 @@ Changes to how 2020 Super Baseball plays, built on the recompilation: fixes for 
 limits, and later a new look (name, teams, graphics, menus). This folder is the plan and, as each
 part is built, its code.
 
-Status (2026-12-07): **fix 1, stages 1 and 2 are built** (who goes for a batted ball and who covers which
-base; `infield-coverage.md`): off by default, *Fielding: Improved* in the menu turns it on. Tested
-by rules and in bot-played games, and played by the maintainer (2026-12-07): both stages "felt
-improved". Everything else is outline.
+Status (2026-12-20): **fix 1 (stages 1 and 2) and fix 3 are built** (infield coverage in
+`infield-coverage.md`, and throw interception filtering in `throws.c`): off by default,
+*Fielding: Improved* and *Throw interceptions: Fixed* in the menu turn them on. Everything else is
+outline.
 
 ## Rules
 - **The original stays the default.** Every change is a setting, off unless the player turns it
@@ -69,7 +69,7 @@ program, not yet confirmed in play.
 |---|---|---|---|---|
 | 1 | Fielders are sent by the ball's direction alone; basemen wait on their bags as a ball rolls by; the pitcher chases balls into the outfield | Read: ten fixed plays picked by direction (`infield-coverage.md`) | Assign fielders by where the ball lands, who is on base and who gets there first | Large; **stages 1 and 2 built** |
 | 2 | The player can't choose which fielder to run | Read: the nearest of the nine to the landing point at the hit (`$3096`), never changed | A switch button: the next nearest; the one left takes back his assignment | Medium |
-| 3 | A thrown ball is caught by any fielder in its path (the pitcher, most of all) | Read, not yet watched in play: the ball's kind is the word at `$1000BE` (1 batted, 2 thrown, 4 pitched; a throw starts at `$5D9C`) and a thrown ball has the base it is for at `+$62`. A fielder takes a ball through one test, `$BE78` (within `$18` of him and under `$60` above), called from 18 places; a fielder on a base runs it for any ball, his own base's throw or not (`$6CB2`) | Only the fielder thrown to catches it, and a cutoff man when one is called: likely a hook on `$BE78` that says no to the others while the ball is a throw | Medium; next |
+| 3 | A thrown ball is caught by any fielder in its path (the pitcher, most of all) | Throw kind `$1000BE`, target base `+$62`, catch checks `$BE78` / `$BEAE` (`$BE8E` / `$BEC4`) | Only the fielder thrown to (or an active human cutoff) catches a throw in flight; loose or overthrown balls remain recoverable by anyone | Medium; **built** (`mods/throws.c`, `fix_throws`) |
 | 4 | No infield fly rule | To map | Runners on first and second (or loaded), under two out, a fair fly an infielder can take: the batter is out, the runners need not go | Medium |
 | 5 | A runner who has touched the next base can't go back | To map: the runners' states (`$1000B2` has who is on and who is going) | Let him turn back, tagging the bases in reverse | Large |
 | 6 | No lead-offs; a steal starts only as the pitcher delivers | In play: a steal goes "as the pitcher gets set". Lead-offs: to check | Lead-offs with a button, and pickoffs that can catch them | Large |
@@ -99,4 +99,5 @@ Graphics has its outline (`graphics.md`); the others are not looked into yet.
 - `infield-coverage.md` - fix 1: how the game sends its fielders now, and how it should
 - `graphics.md` - a better-looking field and players: the ways to get there, and what to build
 - `coverage.c`, `coverage_logic.c` - fix 1: the game's side (hooks, `--cover-log`), and the rules
+- `throws.c`, `throws_logic.c` - fix 3: throw interception filter (`--throw-fix`, `--throw-log`), and the rules
 - `<name>.c` - each mod, as it is built

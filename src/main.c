@@ -14,6 +14,7 @@
 #include <string.h>
 #include "achievements.h"
 #include "coverage.h"
+#include "throws.h"
 #include "disc.h"
 #include "game.h"
 #include "log_file.h"
@@ -92,6 +93,7 @@ static void frame_observer(long frame, const uint32_t *fb, void *user) {
     explore_observe(frame);
     achievements_frame(frame);
     coverage_frame(frame);
+    throws_frame(frame);
 }
 
 /* An unlock's pop-up, unless the player turned them off */
@@ -120,7 +122,9 @@ int main(int argc, char **argv) {
                "  --ach-human SIDE      (headless) count side 0 (visitors) or 1 (home) as the player's\n"
                "  --ach-store FILE      (headless) keep the unlocks in FILE\n"
                "  --cover-fix           (headless) infield coverage by our rules (mods/infield-coverage.md)\n"
-               "  --cover-log           (headless) each batted ball: the fielders' jobs and what they do\n\n");
+               "  --cover-log           (headless) each batted ball: the fielders' jobs and what they do\n"
+               "  --throw-fix           (headless) prevent stray fielders from intercepting throws\n"
+               "  --throw-log           (headless) log throw launches and catch checks\n\n");
         fflush(stdout);
         return run(n, args);
     }
@@ -129,11 +133,13 @@ int main(int argc, char **argv) {
     explore_args(&n, args);
     achievements_args(&n, args);
     coverage_args(&n, args);
+    throws_args(&n, args);
     ng_set_frame_observer(frame_observer, NULL);
     if (has(n, args, "--headless")) {
         achievements_init(NULL, NULL);
         season_init();
         coverage_init(0, 0);
+        throws_init(0, 0);
         int rc = run(n, args);
         achievements_end();
         explore_end();
@@ -188,6 +194,7 @@ int main(int argc, char **argv) {
     achievements_init(store, achievement_toast);
     season_init();
     coverage_init(settings_get_int("fix_infield_coverage", 0, 0, 1), 1);
+    throws_init(settings_get_int("fix_throws", 0, 0, 1), 1);
     ng_set_window(window_get());
     int rc = run(n, args);
     achievements_end();
