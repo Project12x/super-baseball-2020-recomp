@@ -19,6 +19,7 @@
 #define CAM_BUF_0       0x10423Au   /* -$3DC6, A5 */
 #define CAM_BUF_1       0x104242u   /* -$3DC6+8, A5 */
 #define PAL_TABLE       0x062C40u
+#define QUEUE_BASE      0x104CA2u   /* -$335E, A5: sprite queue */
 
 #define VRAM_ADDR       0x3C0000u
 #define VRAM_DATA       0x3C0002u
@@ -33,6 +34,7 @@ typedef struct {
 } plane_info_t;
 
 static int s_on, s_force, s_log;
+static int s_hud_on, s_hud_force, s_hud_mask;
 static int s_logged_wide;
 static plane_info_t s_plane[2];
 
@@ -151,6 +153,7 @@ static void fill_plane_wings(const plane_info_t *p, uint16_t cam_x, uint16_t cam
 
 static void hook_post_scroll(uint32_t addr, void *user) {
     (void)addr; (void)user;
+    s_hud_mask = 0;
     if (!widescreen_scene_wide()) return;
 
     uint8_t df = ng_r8(DRAW_FLAGS);
@@ -168,9 +171,30 @@ static void hook_post_scroll(uint32_t addr, void *user) {
     }
     ng_w16(VRAM_MOD, 1u);
 
+    if (s_hud_on) {
+        int mask = 0;
+        uint16_t d1 = 0;
+        for (int step = 0; step < 256; step++) {
+            uint16_t nxt = ng_r16(QUEUE_BASE + (uint32_t)d1 + 2u);
+            if (nxt == 0x0014u || nxt == 0u || nxt >= 0x0C60u) break;
+            d1 = nxt;
+            uint16_t prio = ng_r16(QUEUE_BASE + (uint32_t)d1 + 0u);
+            uint32_t a3   = ng_r32(QUEUE_BASE + (uint32_t)d1 + 10u);
+            int bit = 0;
+            int dx = wide_hud_sprite_shift(prio, a3, &bit);
+            if (dx != 0) {
+                int16_t sx = (int16_t)ng_r16(QUEUE_BASE + (uint32_t)d1 + 6u);
+                ng_w16(QUEUE_BASE + (uint32_t)d1 + 6u, (uint16_t)(int16_t)(sx + dx));
+                mask |= bit;
+            }
+        }
+        s_hud_mask = mask;
+    }
+
     if (s_log && !s_logged_wide) {
         s_logged_wide = 1;
-        fprintf(stderr, "[wide] active df=%02X camA=(%X,%X) camB=(%X,%X)\n", df, ax, ay, bx, by);
+        fprintf(stderr, "[wide] active df=%02X camA=(%X,%X) camB=(%X,%X) hud=%d mask=%02X\n",
+                df, ax, ay, bx, by, s_hud_on, s_hud_mask);
     }
 }
 
@@ -178,6 +202,7 @@ int widescreen_args(int *argc, char **argv) {
     int n = 1, on = 0;
     for (int i = 1; i < *argc; i++) {
         if (!strcmp(argv[i], "--widescreen")) { s_on = s_force = on = 1; continue; }
+        if (!strcmp(argv[i], "--wide-hud")) { s_hud_on = s_hud_force = on = 1; continue; }
         if (!strcmp(argv[i], "--widescreen-log")) { s_log = on = 1; continue; }
         argv[n++] = argv[i];
     }
@@ -187,14 +212,26 @@ int widescreen_args(int *argc, char **argv) {
 
 void widescreen_set(int on) {
     if (!s_force) s_on = on ? 1 : 0;
-    if (!s_on) s_logged_wide = 0;
+    if (!s_on) { s_logged_wide = 0; s_hud_mask = 0; }
 }
 
 int widescreen_on(void) { return s_on; }
 
+void widescreen_hud_set(int on) {
+    if (!s_hud_force) s_hud_on = on ? 1 : 0;
+    if (!s_hud_on) s_hud_mask = 0;
+}
+
+int widescreen_hud_on(void) { return s_hud_on; }
+
+int widescreen_hud_mask(void) {
+    return (s_on && s_hud_on && widescreen_scene_wide()) ? s_hud_mask : 0;
+}
+
 void widescreen_init(void) {
     memset(s_plane, 0, sizeof(s_plane));
     s_logged_wide = 0;
+    s_hud_mask = 0;
     if (!ng_add_code_hook(HOOK_MAP_A, hook_map_a, NULL))
         fprintf(stderr, "[wide] cannot hook $%X\n", (unsigned)HOOK_MAP_A);
     if (!ng_add_code_hook(HOOK_MAP_B, hook_map_b, NULL))

@@ -4,6 +4,7 @@
 #include <neogeorecomp/neogeo.h>
 
 enum { ASPECT_TV, ASPECT_SQUARE, ASPECT_STRETCH, ASPECT_WIDE, ASPECT_COUNT };
+enum { WIDE_HUD_CENTERED, WIDE_HUD_ANCHORED, WIDE_HUD_MODE_COUNT };
 enum { FILTER_SHARP, FILTER_SMOOTH, FILTER_PIXELS, FILTER_CRT, FILTER_EDGES, FILTER_COUNT };
 enum { RES_AUTO, RES_ORIGINAL, RES_2X, RES_3X, RES_4X, RES_6X, RES_8X, RES_COUNT };
 enum { SHRINK_SMOOTH, SHRINK_ORIGINAL, SHRINK_COUNT };
@@ -17,6 +18,7 @@ enum { SYNC_VSYNC, SYNC_VRR, SYNC_OFF, SYNC_COUNT };
 typedef struct {
     int fullscreen, aspect, filter, integer, pacing, sync;
     int resolution, shrink, transparency, motion;
+    int wide_hud;                       /* WIDE_HUD_*: settings.ini wide_hud = centered | anchored */
     int radar;                          /* settings.ini fielding_radar = 0 | 1 */
     int language;                       /* LANG_*: settings.ini language = english | japanese */
     int music, effects;                 /* percent */

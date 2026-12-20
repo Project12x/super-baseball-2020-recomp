@@ -208,6 +208,17 @@
       "defaults": { "aspect": "tv" }
     },
     {
+      "id": "wide_hud",
+      "label": "Widescreen HUD",
+      "group": "Display",
+      "help": "In 16:9 Widescreen, Anchored moves the score box, batter/pitcher cards, count box and base diamond out to the screen corners. Centered keeps their 4:3 positions.",
+      "choices": [
+        { "label": "Centered", "set": { "wide_hud": "centered" } },
+        { "label": "Anchored", "set": { "wide_hud": "anchored" } }
+      ],
+      "defaults": { "wide_hud": "centered" }
+    },
+    {
       "id": "resolution",
       "label": "Resolution",
       "group": "Display",

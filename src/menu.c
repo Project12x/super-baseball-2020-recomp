@@ -47,7 +47,7 @@ static float s_left_arrow[MAX_ITEMS], s_arrow_w;   /* where each row's "<" is */
 enum {
     I_RESUME = 1, I_DISPLAY, I_SOUND, I_CTRL1, I_CTRL2, I_QUIT, I_BACK,
     I_WINDOW, I_SHAPE, I_FILTER, I_INTEGER, I_PACING, I_VSYNC, I_MUSIC, I_EFFECTS, I_DEFAULTS,
-    I_RESOLUTION, I_SHRINK, I_TRANSPARENCY, I_MOTION, I_LANGUAGE, I_ACHIEVEMENTS, I_POPUPS, I_HOWTO,
+    I_RESOLUTION, I_SHRINK, I_TRANSPARENCY, I_MOTION, I_WIDE_HUD, I_LANGUAGE, I_ACHIEVEMENTS, I_POPUPS, I_HOWTO,
     I_GAMEPLAY, I_FIELDING, I_THROWS, I_SWITCH, I_RADAR,
     I_CAMERA, I_GROUNDRULE, I_SCORE3, I_MATCHUP, I_RULES_PRESET,
     I_LINEUP, I_LU_TEAM, I_LU_MODE,
@@ -340,6 +340,14 @@ static void build(void) {
                      "A window you can resize or maximise; the picture scales to fit it. F11 or Alt+Enter: full screen.")->value,
                  160, "%s", c->fullscreen ? "Full screen" : "Windowed");
         snprintf(add(K_CHOICE, I_SHAPE, "Picture shape", shape_help[c->aspect])->value, 160, "%s", shape[c->aspect]);
+        if (c->aspect == ASPECT_WIDE) {
+            snprintf(add(K_CHOICE, I_WIDE_HUD, "Widescreen HUD",
+                         c->wide_hud == WIDE_HUD_ANCHORED ?
+                             "Moves the score box, batter/pitcher cards, count box and base diamond out to the "
+                             "16:9 screen corners during batting and fielding." :
+                             "Keeps the HUD panels in their original 4:3 positions inside the 16:9 frame.")->value,
+                     160, "%s", c->wide_hud == WIDE_HUD_ANCHORED ? "Anchored" : "Centered");
+        }
         snprintf(add(K_CHOICE, I_RESOLUTION, "Resolution", res_help)->value, 160, "%s", resolution[c->resolution]);
         if (c->resolution != RES_ORIGINAL) {
             snprintf(add(K_CHOICE, I_SHRINK, "Shrunk sprites", c->shrink == SHRINK_SMOOTH ?
@@ -571,6 +579,7 @@ static void change(int dir) {
         return;
     case I_WINDOW: c->fullscreen = !c->fullscreen; break;
     case I_SHAPE: c->aspect = (c->aspect + step + ASPECT_COUNT) % ASPECT_COUNT; break;
+    case I_WIDE_HUD: c->wide_hud = (c->wide_hud + step + WIDE_HUD_MODE_COUNT) % WIDE_HUD_MODE_COUNT; break;
     case I_FILTER: c->filter = (c->filter + step + FILTER_COUNT) % FILTER_COUNT; break;
     case I_RESOLUTION: c->resolution = (c->resolution + step + RES_COUNT) % RES_COUNT; break;
     case I_SHRINK: c->shrink = (c->shrink + step + SHRINK_COUNT) % SHRINK_COUNT; break;

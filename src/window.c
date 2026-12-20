@@ -81,6 +81,7 @@ static char s_title[128];
 /* ---- configuration ---- */
 
 static const char *const k_aspect[] = { "tv", "square", "stretch", "wide" };
+static const char *const k_wide_hud[] = { "centered", "anchored" };
 static const char *const k_filter[] = { "sharp", "smooth", "pixels", "crt", "edges" };
 static const char *const k_resolution[] = { "auto", "original", "2x", "3x", "4x", "6x", "8x" };
 static const int k_res_scale[] = { 0, 1, 2, 3, 4, 6, 8 };
@@ -105,6 +106,7 @@ static void load_config(void) {
     const char *mode = getenv("RECOMPLAUNCHER_MODE");
     if (!s_cfg.fullscreen && mode && !strcmp(mode, "bigpicture")) s_cfg.fullscreen = s_fs_forced = 1;
     s_cfg.aspect = pick(settings_get("aspect", NULL), k_aspect, ASPECT_COUNT, ASPECT_TV);
+    s_cfg.wide_hud = pick(settings_get("wide_hud", NULL), k_wide_hud, WIDE_HUD_MODE_COUNT, WIDE_HUD_CENTERED);
     s_cfg.filter = pick(settings_get("filter", NULL), k_filter, FILTER_COUNT, FILTER_SHARP);
     s_cfg.resolution = pick(settings_get("resolution", NULL), k_resolution, RES_COUNT, RES_AUTO);
     s_cfg.shrink = pick(settings_get("shrink", NULL), k_shrink, SHRINK_COUNT, SHRINK_SMOOTH);
@@ -123,6 +125,7 @@ static void save_config(void) {
     if (!s_cfg.fullscreen) s_fs_forced = 0;
     settings_set_int("fullscreen", s_fs_forced ? 0 : s_cfg.fullscreen);
     settings_set("aspect", k_aspect[s_cfg.aspect]);
+    settings_set("wide_hud", k_wide_hud[s_cfg.wide_hud]);
     settings_set("filter", k_filter[s_cfg.filter]);
     settings_set("resolution", k_resolution[s_cfg.resolution]);
     settings_set("shrink", k_shrink[s_cfg.shrink]);
@@ -177,6 +180,7 @@ void window_apply(void) {
     if (s_hi) SDL_SetTextureScaleMode(s_hi, scale_mode());
     s_need_render = 1;
     widescreen_set(s_cfg.aspect == ASPECT_WIDE);
+    widescreen_hud_set(s_cfg.aspect == ASPECT_WIDE && s_cfg.wide_hud == WIDE_HUD_ANCHORED);
     s_vsync_on = s_cfg.sync != SYNC_OFF && SDL_SetRenderVSync(s_ren, 1);
     if (s_cfg.sync == SYNC_OFF) SDL_SetRenderVSync(s_ren, 0);
     update_refresh();
@@ -290,7 +294,8 @@ static void make_picture_now(void) {
     render_opts_t o = {
         scale,
         (s_cfg.resolution == RES_ORIGINAL || s_cfg.shrink == SHRINK_ORIGINAL) ? RENDER_SHRINK_ORIGINAL : RENDER_SHRINK_TRUE,
-        crt, deflicker, wide_opt
+        crt, deflicker, wide_opt,
+        wide_opt == 1 ? widescreen_hud_mask() : 0
     };
     if (motion_here) {
         static render_geom_t geom[381];

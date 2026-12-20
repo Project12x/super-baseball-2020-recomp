@@ -103,7 +103,7 @@ static void line(int l, void *user) {
     (void)user;
     ng_video_frame_t live;
     ng_video_live(&live);
-    static const render_opts_t one = { 1, RENDER_SHRINK_ORIGINAL, 0, 0, 0 };
+    static const render_opts_t one = { 1, RENDER_SHRINK_ORIGINAL, 0, 0, 0, 0 };
     render_lines(&live, l, 1, &one, s_lines, 320);
 }
 
@@ -118,8 +118,8 @@ static void observe(long frame, const uint32_t *fb, void *user) {
         for (int i = 0; i < s_ndf_shots; i++) {
             if (frame == s_df_shots[i].frame || frame == s_df_shots[i].frame + 1) {
                 char p[1200];
-                render_opts_t o0 = { 2, RENDER_SHRINK_TRUE, 0, 0, 0 };
-                render_opts_t o1 = { 2, RENDER_SHRINK_TRUE, 0, 1, 0 };
+                render_opts_t o0 = { 2, RENDER_SHRINK_TRUE, 0, 0, 0, 0 };
+                render_opts_t o1 = { 2, RENDER_SHRINK_TRUE, 0, 1, 0, 0 };
                 render_frame(f, &o0, pic_a, 640);
                 snprintf(p, sizeof(p), "%s-f%ld-before.png", s_df_shots[i].prefix, frame);
                 save(p, pic_a, 640, 448);
@@ -131,8 +131,8 @@ static void observe(long frame, const uint32_t *fb, void *user) {
             }
         }
         if (s_raw_fp && frame >= s_raw_from && frame <= s_raw_to) {
-            render_opts_t o0 = { 2, RENDER_SHRINK_TRUE, 0, 0, 0 };
-            render_opts_t o1 = { 2, RENDER_SHRINK_TRUE, 0, 1, 0 };
+            render_opts_t o0 = { 2, RENDER_SHRINK_TRUE, 0, 0, 0, 0 };
+            render_opts_t o1 = { 2, RENDER_SHRINK_TRUE, 0, 1, 0, 0 };
             if (s_raw_mode == 0) {
                 render_frame(f, &o0, pic_a, 640);
                 fwrite(pic_a, 4, 640 * 448, s_raw_fp);
@@ -161,7 +161,7 @@ static void observe(long frame, const uint32_t *fb, void *user) {
             int pw = gw * sc, ph = 224 * sc;
             uint32_t *pic = (uint32_t *)malloc((size_t)pw * (size_t)ph * 4);
             if (!pic) { fprintf(stderr, "[scale-shot] OOM for %dx%d\n", pw, ph); continue; }
-            render_opts_t o = { sc, RENDER_SHRINK_TRUE, 0, 1, wide_opt };
+            render_opts_t o = { sc, RENDER_SHRINK_TRUE, 0, 1, wide_opt, wide_opt == 1 ? widescreen_hud_mask() : 0 };
             render_frame(f, &o, pic, pw);
             if (s_sp_radar) {
                 radar_state_t rs;
@@ -182,7 +182,7 @@ static void observe(long frame, const uint32_t *fb, void *user) {
         int wide_opt = widescreen_on() ? (widescreen_scene_wide() ? 1 : 2) : 0;
         int gw = widescreen_on() ? WIDE_W : 320;
         int pw = gw * 2, ph = 448;
-        render_opts_t o1 = { 2, RENDER_SHRINK_TRUE, 0, 1, wide_opt };
+        render_opts_t o1 = { 2, RENDER_SHRINK_TRUE, 0, 1, wide_opt, wide_opt == 1 ? widescreen_hud_mask() : 0 };
         int need_shot = 0;
         for (int i = 0; i < s_nsp_shots; i++) if (frame == s_sp_shots[i].frame) need_shot = 1;
         int need_raw = s_sp_raw_fp && frame >= s_sp_raw_from && frame <= s_sp_raw_to;
@@ -233,7 +233,7 @@ static void observe(long frame, const uint32_t *fb, void *user) {
     }
     if (s_bench_scale) {
         uint64_t t = SDL_GetTicksNS();
-        render_opts_t o = { s_bench_scale, RENDER_SHRINK_TRUE, getenv("SB2020_BENCH_CRT") != NULL, 0, 0 };
+        render_opts_t o = { s_bench_scale, RENDER_SHRINK_TRUE, getenv("SB2020_BENCH_CRT") != NULL, 0, 0, 0 };
         render_frame(f, &o, s_buf, 320 * s_bench_scale);
         s_bench_ns += SDL_GetTicksNS() - t;
         s_frames++;
@@ -243,7 +243,7 @@ static void observe(long frame, const uint32_t *fb, void *user) {
     if (frame == s_shot_frame) {
         static uint32_t big[320 * 4 * 224 * 4];
         char p[1200];
-        render_opts_t o = { 4, RENDER_SHRINK_ORIGINAL, 0, 0, 0 };
+        render_opts_t o = { 4, RENDER_SHRINK_ORIGINAL, 0, 0, 0, 0 };
         render_frame(f, &o, big, 1280);
         snprintf(p, sizeof(p), "%s-original.png", s_shot_file);
         save(p, big, 1280, 896);
@@ -262,7 +262,7 @@ static void observe(long frame, const uint32_t *fb, void *user) {
         static uint32_t a[640 * 448], b[640 * 448];
         const ng_video_frame_t *prev = motion_frame(0.0f, geom);
         for (int m = 0; m < 2; m++) {
-            render_opts_t o = { m + 1, m ? RENDER_SHRINK_TRUE : RENDER_SHRINK_ORIGINAL, 0, 0, 0 };
+            render_opts_t o = { m + 1, m ? RENDER_SHRINK_TRUE : RENDER_SHRINK_ORIGINAL, 0, 0, 0, 0 };
             render_frame(prev, &o, a, 320 * o.scale);
             render_frame_geom(prev, geom, &o, b, 320 * o.scale);
             s_motion_checked++;
@@ -272,7 +272,7 @@ static void observe(long frame, const uint32_t *fb, void *user) {
             static uint32_t big[1280 * 896];
             for (int i = 0; i < 4; i++) {
                 const ng_video_frame_t *v = motion_frame(i * 0.25f, geom);
-                render_opts_t o = { 4, RENDER_SHRINK_TRUE, 0, 0, 0 };
+                render_opts_t o = { 4, RENDER_SHRINK_TRUE, 0, 0, 0, 0 };
                 render_frame_geom(v, geom, &o, big, 1280);
                 char p[1200];
                 snprintf(p, sizeof(p), "%s-%d.png", s_motion_shot_file, i);
@@ -283,12 +283,12 @@ static void observe(long frame, const uint32_t *fb, void *user) {
     int shrunk = count_shrunk(f);
     if (shrunk) s_shrunk_frames++;
     if (shrunk > s_shrunk_max) { s_shrunk_max = shrunk; s_shrunk_max_frame = frame; }
-    static const render_opts_t one = { 1, RENDER_SHRINK_ORIGINAL, 0, 0, 0 };
+    static const render_opts_t one = { 1, RENDER_SHRINK_ORIGINAL, 0, 0, 0, 0 };
     render_frame(f, &one, s_buf, 320);
     if (memcmp(s_buf, fb, 320 * 224 * 4)) s_torn++;
     for (int m = 0; m < 2; m++) {
         if (m == 1 && shrunk) continue;
-        render_opts_t o = { 3, m ? RENDER_SHRINK_TRUE : RENDER_SHRINK_ORIGINAL, 0, 0, 0 };
+        render_opts_t o = { 3, m ? RENDER_SHRINK_TRUE : RENDER_SHRINK_ORIGINAL, 0, 0, 0, 0 };
         render_frame(f, &o, s_big, 960);
         s_scaled_checked[m]++;
         if (!blocks_match(s_buf, s_big)) {

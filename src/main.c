@@ -156,6 +156,7 @@ int main(int argc, char **argv) {
                "  --lineup-pos FRAME:SIDE:A:B  (headless) swap field positions A and B (P locked)\n"
                "  --lineup-log          (headless) log lineup dumps and swaps\n"
                "  --widescreen          (headless) enable true 16:9 widescreen (426x224)\n"
+               "  --wide-hud            (headless) anchor gameplay HUD panels to 16:9 corners\n"
                "  --widescreen-log      (headless) log widescreen hook activity\n\n");
         fflush(stdout);
         return run(n, args);

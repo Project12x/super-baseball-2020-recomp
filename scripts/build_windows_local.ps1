@@ -115,7 +115,7 @@ if (-not $SkipTests) {
     if (Test-Path $DefTestSrc) {
         $DefExe = Join-Path $Build 'sb2020_deflicker_test.exe'
         Write-Host "[test] Building & running sb2020_deflicker_test"
-        & $Clang -O2 -Wall -Wextra "-I$Repo\src" "-I$Repo\mods" "-I$KitInc" "-I$SdlInc" $DefTestSrc (Join-Path $Repo 'src\render.c') (Join-Path $KitLib 'libSDL3.a') `
+        & $Clang -O2 -Wall -Wextra "-I$Repo\src" "-I$Repo\mods" "-I$KitInc" "-I$SdlInc" $DefTestSrc (Join-Path $Repo 'src\render.c') (Join-Path $Repo 'mods\widescreen_logic.c') (Join-Path $KitLib 'libSDL3.a') `
             -static -lm -lkernel32 -luser32 -lgdi32 -lwinmm -limm32 -lole32 -loleaut32 -lversion -luuid -ladvapi32 -lsetupapi -lshell32 -ldinput8 -o $DefExe
         if ($LASTEXITCODE -ne 0) { throw "Build failed: sb2020_deflicker_test" }
         & $DefExe

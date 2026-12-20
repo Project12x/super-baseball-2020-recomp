@@ -56,6 +56,42 @@ int main(void) {
     CHECK(wide_screen_x(459, 53) == 0, "x=-53 (459) maps to left edge 0");
     CHECK(wide_screen_x(511, 53) == 52, "x=-1 (511) maps to 52");
 
+    /* HUD sprite shift */
+    int bit = 0;
+    CHECK(wide_hud_sprite_shift(0x6000u, 0x04B28Au, &bit) == -53 && bit == WIDE_HUD_SCORE, "EN scoreboard shifts left");
+    CHECK(wide_hud_sprite_shift(0x6000u, 0x020F3Au, &bit) == -53 && bit == WIDE_HUD_SCORE, "JP scoreboard shifts left");
+    CHECK(wide_hud_sprite_shift(0x6000u, 0x04B2F2u, &bit) == -53 && bit == WIDE_HUD_BATTER, "batter card shifts left");
+    CHECK(wide_hud_sprite_shift(0x6000u, 0x04B2BAu, &bit) == 53 && bit == WIDE_HUD_PITCHER, "pitcher card shifts right");
+    CHECK(wide_hud_sprite_shift(0x6000u, 0x04B32Au, &bit) == 53 && bit == WIDE_HUD_COUNT, "count box shifts right");
+    CHECK(wide_hud_sprite_shift(0x6000u, 0x04B34Au, &bit) == 53 && bit == WIDE_HUD_DIAMOND, "base diamond shifts right");
+    CHECK(wide_hud_sprite_shift(0x6001u, 0x04B38Au, &bit) == 53 && bit == WIDE_HUD_DIAMOND, "runner icon 0 shifts right");
+    CHECK(wide_hud_sprite_shift(0x6001u, 0x04B394u, &bit) == 53 && bit == WIDE_HUD_DIAMOND, "runner icon 1 shifts right");
+    CHECK(wide_hud_sprite_shift(0x6001u, 0x04B39Eu, &bit) == 53 && bit == WIDE_HUD_DIAMOND, "runner icon 2 shifts right");
+    CHECK(wide_hud_sprite_shift(0x6001u, 0x04B3A8u, &bit) == 53 && bit == WIDE_HUD_DIAMOND, "runner icon 3 shifts right");
+    CHECK(wide_hud_sprite_shift(0x6001u, 0x04B28Au, &bit) == 0 && bit == 0, "wrong prio rejected");
+    CHECK(wide_hud_sprite_shift(0x6000u, 0x04B38Au, &bit) == 0 && bit == 0, "runner icon wrong prio rejected");
+    CHECK(wide_hud_sprite_shift(0x4AC0u, 0x038D66u, &bit) == 0 && bit == 0, "non-HUD sprite untouched");
+
+    /* HUD Fix Layer shift */
+    int all = WIDE_HUD_SCORE | WIDE_HUD_BATTER | WIDE_HUD_PITCHER | WIDE_HUD_COUNT | WIDE_HUD_DIAMOND;
+    CHECK(wide_hud_fix_shift(4, 6, 0) == 0, "mask 0 shifts nothing");
+    CHECK(wide_hud_fix_shift(2, 4, WIDE_HUD_SCORE) == -53, "score TL shifts left");
+    CHECK(wide_hud_fix_shift(8, 11, WIDE_HUD_SCORE) == -53, "score BR shifts left");
+    CHECK(wide_hud_fix_shift(1, 6, WIDE_HUD_SCORE) == 0, "col 1 untouched");
+    CHECK(wide_hud_fix_shift(9, 6, WIDE_HUD_SCORE) == 0, "col 9 score untouched");
+    CHECK(wide_hud_fix_shift(2, 24, WIDE_HUD_BATTER) == -53, "batter card TL shifts left");
+    CHECK(wide_hud_fix_shift(9, 28, WIDE_HUD_BATTER) == -53, "batter card BR shifts left");
+    CHECK(wide_hud_fix_shift(4, 15, WIDE_HUD_BATTER) == -53, "power-up badge shifts left");
+    CHECK(wide_hud_fix_shift(10, 26, WIDE_HUD_BATTER) == 0, "col 10 untouched");
+    CHECK(wide_hud_fix_shift(30, 3, WIDE_HUD_PITCHER) == 53, "pitcher TL shifts right");
+    CHECK(wide_hud_fix_shift(37, 8, WIDE_HUD_PITCHER) == 53, "pitcher BR shifts right");
+    CHECK(wide_hud_fix_shift(29, 5, WIDE_HUD_PITCHER) == 0, "col 29 untouched");
+    CHECK(wide_hud_fix_shift(38, 5, WIDE_HUD_PITCHER) == 0, "col 38 untouched");
+    CHECK(wide_hud_fix_shift(32, 25, WIDE_HUD_COUNT) == 53, "count TL shifts right");
+    CHECK(wide_hud_fix_shift(35, 27, WIDE_HUD_COUNT) == 53, "count BR shifts right");
+    CHECK(wide_hud_fix_shift(20, 15, all) == 0, "centered banner untouched");
+    CHECK(wide_hud_fix_shift(4, 6, WIDE_HUD_BATTER) == 0, "score rect gated by WIDE_HUD_SCORE");
+
     printf("widescreen_test: %d passed, %d failed\n", s_pass, s_fail);
     return s_fail ? 1 : 0;
 }

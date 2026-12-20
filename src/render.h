@@ -22,6 +22,7 @@ typedef struct {
     int crt;                    /* scanlines (each game line's rows lit like a beam), soft edges */
     int deflicker;              /* 0 = hardware exact, 1 = 50% alpha (lag 0), 2 = 50% alpha (lag 1, motion) */
     int wide;                   /* 0 = 320x224, 1 = 426x224 widescreen, 2 = 426x224 pillarboxed 320x224 */
+    int wide_hud_mask;          /* WIDE_HUD_* bitmask of anchored HUD elements when wide == 1 */
 } render_opts_t;
 
 /* A sprite's place in game pixels, for in-between frames (motion.c): x of

@@ -45,3 +45,58 @@ void wide_decode_map_tile(uint16_t word, uint8_t pal, uint8_t b0, uint8_t b1,
 int wide_screen_x(int lspc_x, int margin) {
     return (lspc_x + margin) & 0x1FF;
 }
+
+/* Horizontal shift (in 1x game pixels) for queued gameplay HUD sprites in 16:9. */
+int wide_hud_sprite_shift(uint16_t prio, uint32_t desc_addr, int *out_mask_bit) {
+    if (out_mask_bit) *out_mask_bit = 0;
+    if (prio == 0x6000u) {
+        switch (desc_addr) {
+        case 0x04B28Au: /* EN scoreboard */
+        case 0x020F3Au: /* JP scoreboard */
+            if (out_mask_bit) *out_mask_bit = WIDE_HUD_SCORE;
+            return -WIDE_MARGIN;
+        case 0x04B2F2u: /* batter card */
+            if (out_mask_bit) *out_mask_bit = WIDE_HUD_BATTER;
+            return -WIDE_MARGIN;
+        case 0x04B2BAu: /* pitcher card */
+            if (out_mask_bit) *out_mask_bit = WIDE_HUD_PITCHER;
+            return WIDE_MARGIN;
+        case 0x04B32Au: /* count box */
+            if (out_mask_bit) *out_mask_bit = WIDE_HUD_COUNT;
+            return WIDE_MARGIN;
+        case 0x04B34Au: /* base diamond */
+            if (out_mask_bit) *out_mask_bit = WIDE_HUD_DIAMOND;
+            return WIDE_MARGIN;
+        default:
+            return 0;
+        }
+    }
+    if (prio == 0x6001u) {
+        switch (desc_addr) {
+        case 0x04B38Au: /* runner icons on base diamond (ROM table 0x003906) */
+        case 0x04B394u:
+        case 0x04B39Eu:
+        case 0x04B3A8u:
+            if (out_mask_bit) *out_mask_bit = WIDE_HUD_DIAMOND;
+            return WIDE_MARGIN;
+        default:
+            return 0;
+        }
+    }
+    return 0;
+}
+
+/* Horizontal shift (in 1x game pixels) for Fix Layer HUD cells when anchored. */
+int wide_hud_fix_shift(int col, int row, int hud_mask) {
+    if (!hud_mask) return 0;
+    if ((hud_mask & WIDE_HUD_SCORE) && col >= 2 && col <= 8 && row >= 4 && row <= 11)
+        return -WIDE_MARGIN;
+    if ((hud_mask & WIDE_HUD_BATTER) && col >= 2 && col <= 9 &&
+        ((row >= 24 && row <= 28) || (row >= 14 && row <= 17)))
+        return -WIDE_MARGIN;
+    if ((hud_mask & WIDE_HUD_PITCHER) && col >= 30 && col <= 37 && row >= 3 && row <= 8)
+        return WIDE_MARGIN;
+    if ((hud_mask & WIDE_HUD_COUNT) && col >= 32 && col <= 35 && row >= 25 && row <= 27)
+        return WIDE_MARGIN;
+    return 0;
+}

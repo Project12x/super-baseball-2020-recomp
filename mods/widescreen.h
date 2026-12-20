@@ -6,3 +6,6 @@ void widescreen_init(void);
 void widescreen_set(int on);
 int  widescreen_on(void);
 int  widescreen_scene_wide(void);
+void widescreen_hud_set(int on);
+int  widescreen_hud_on(void);
+int  widescreen_hud_mask(void);

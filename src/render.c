@@ -19,6 +19,7 @@
  */
 #include "render.h"
 #include "widescreen.h"
+#include "widescreen_logic.h"
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 #include <string.h>
@@ -93,7 +94,7 @@ static struct {
     sprite_t spr[MAX_SPR];
     int nspr;
     int scale, shrink, crt, pitch, deflicker;
-    int wide, gw, margin, max_line_spr;
+    int wide, gw, margin, max_line_spr, wide_hud_mask;
     /* CRT: [row in the game line][brightness / 16] -> gain * 256 */
     uint16_t beam[RENDER_MAX_SCALE][17];
     int beam_scale;
@@ -351,7 +352,7 @@ static void draw_lines(int g0, int g1) {
 }
 
 static void draw_fix_lines(const ng_video_frame_t *f, int g0, int g1) {
-    const int scale = s.scale, pitch = s.pitch, moff = s.margin * scale;
+    const int scale = s.scale, pitch = s.pitch;
     const uint16_t *vram = f->vram;
     {
         const uint8_t *gfx = s.gfx.fix;
@@ -369,11 +370,15 @@ static void draw_fix_lines(const ng_video_frame_t *f, int g0, int g1) {
                         if (!px[i] || (pal[px[i]] & 0x00F0F0F0u) != 0u) { mask = 0; break; }
                     if (mask) continue;
                 }
+                int hud_dx = (s.wide == 1 && s.wide_hud_mask)
+                    ? wide_hud_fix_shift(col, map_row, s.wide_hud_mask) : 0;
                 for (int i = 0; i < 8; i++) {
                     if (!px[i]) continue;
+                    int px_x = col * 8 + i + s.margin + hud_dx;
+                    if (px_x < 0 || px_x >= s.gw) continue;
                     uint32_t c = pal[px[i]];
                     for (int yy = 0; yy < scale; yy++) {
-                        uint32_t *d = s.out + (size_t)(gl * scale + yy) * pitch + (col * 8 + i) * scale + moff;
+                        uint32_t *d = s.out + (size_t)(gl * scale + yy) * pitch + px_x * scale;
                         for (int xx = 0; xx < scale; xx++) d[xx] = c;
                     }
                 }
@@ -837,6 +842,7 @@ static void prepare(const ng_video_frame_t *f, const render_geom_t *geom, const 
     s.gw = (o->wide == 1) ? RENDER_W_WIDE : RENDER_W_STD;
     s.margin = (o->wide == 1) ? RENDER_WIDE_MARGIN : 0;
     s.max_line_spr = (o->wide == 1) ? 128 : 96;
+    s.wide_hud_mask = (o->wide == 1) ? o->wide_hud_mask : 0;
     s.out = out; s.pitch = pitch;
     ng_video_gfx(&s.gfx);
     if (s.colmap_scale != scale) make_colmap(scale);
@@ -936,7 +942,7 @@ static void clear_pillarbox(uint32_t *out, int pitch, int scale) {
 
 void render_from_fb(const uint32_t *fb, const render_opts_t *o, uint32_t *out, int pitch) {
     s.scale = o->scale < 1 ? 1 : o->scale > RENDER_MAX_SCALE ? RENDER_MAX_SCALE : o->scale;
-    s.crt = o->crt; s.wide = o->wide; s.gw = W; s.margin = 0; s.pitch = pitch;
+    s.crt = o->crt; s.wide = o->wide; s.gw = W; s.margin = 0; s.wide_hud_mask = 0; s.pitch = pitch;
     s.out = (o->wide == 2) ? (out + RENDER_WIDE_MARGIN * s.scale) : out;
     if (s.crt && s.beam_scale != s.scale) make_beam(s.scale);
     s_fb = fb;
