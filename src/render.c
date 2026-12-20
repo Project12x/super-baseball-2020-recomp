@@ -19,25 +19,79 @@
  */
 #include "render.h"
 #include <SDL3/SDL.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define W 320
 #define H 224
 #define FIRST_LINE 16
 #define MAX_BANDS 16
+#define MAX_SPR 762
 
 typedef struct {
     int x, y, rows, zy, zx, n;       /* as in VRAM, chains resolved */
     int moved;                       /* placed by render_geom_t instead: */
     float xf, yf, wf, hf;
+    const ng_video_frame_t *frame;   /* s.f or ring-buffer frame for ghost sprites */
+    uint8_t alpha;                   /* 0 = opaque, 1 = 50% alpha */
+    uint8_t ghost;                   /* 1 = carried over from prev frame (no 96/line cost) */
+    uint8_t shadow_check;            /* 1 = blend verified shadow tiles at 50% alpha */
 } sprite_t;
+
+typedef struct {
+    int head, len, rows, y, zy, vis;
+    int x[381];
+    int zx[381];
+    uint32_t tile0;
+    uint8_t pal;
+} df_chain_t;
+
+typedef struct { int cost, a, b; } df_pair_t;
+
+static int df_wrapd(int d) { d &= 0x1FF; return d >= 256 ? d - 512 : d; }
+static int df_by_cost(const void *pa, const void *pb) {
+    const df_pair_t *x = pa, *y = pb;
+    if (x->cost != y->cost) return x->cost - y->cost;
+    return x->a != y->a ? x->a - y->a : x->b - y->b;
+}
+
+static inline uint32_t blend50(uint32_t dst, uint32_t src) {
+    return ((dst & src) + (((dst ^ src) & 0x00FEFEFEu) >> 1)) | 0xFF000000u;
+}
+
+/* Verified solid-black shadow sprite tiles (all drawn pixels index F / #040404)
+ * plus ball shadow (0262A..0262D with palette BF; C0 is the ball, CA..CF trail). */
+static inline int is_shadow_tile(uint32_t code, int pal, uint32_t col) {
+    int match = 0;
+    if (code == 0x04777u && pal == 0xA2) match = 1;
+    else if (code >= 0x0262Au && code <= 0x0262Du && pal == 0xBF) match = 1;
+    else if ((code >= 0x025B0u && code <= 0x025BAu) ||
+             (code >= 0x025D9u && code <= 0x025FCu) ||
+             (code >= 0x0275Au && code <= 0x02777u)) match = 1;
+    if (!match) return 0;
+    /* Guard against unexpected bright palette reuse */
+    return ((col >> 16) & 255) <= 16 && ((col >> 8) & 255) <= 16 && (col & 255) <= 16;
+}
+
+static struct {
+    uint16_t vram[4][0x8600];
+    uint32_t pens[4][0x1000];
+    ng_video_frame_t frame[4];
+    df_chain_t chains[4][381];
+    int nchains[4];
+    uint8_t flicker_on[4][381];      /* 1 = confirmed ON-phase 30 Hz chain */
+    int16_t vel_x[4][381];           /* 2-frame displacement (cur - prev2) */
+    int16_t vel_y[4][381];
+    uint8_t cut[4];                  /* 1 = scene cut at this frame */
+    int head, count;
+} df;
 
 static struct {
     const ng_video_frame_t *f;
     ng_video_gfx_t gfx;
-    sprite_t spr[381];
+    sprite_t spr[MAX_SPR];
     int nspr;
-    int scale, shrink, crt, pitch;
+    int scale, shrink, crt, pitch, deflicker;
     /* CRT: [row in the game line][brightness / 16] -> gain * 256 */
     uint16_t beam[RENDER_MAX_SCALE][17];
     int beam_scale;
@@ -117,7 +171,7 @@ static void source_line_f(const sprite_t *sp, int sprite_line, float sub, int *t
 
 /* One output row R of a moved sprite (anywhere on the row: fractional x, y, width). */
 static void draw_moved_row(const sprite_t *sp, int R) {
-    const ng_video_frame_t *f = s.f;
+    const ng_video_frame_t *f = sp->frame;
     const uint16_t *vram = f->vram;
     const int scale = s.scale, ow = W * scale, wrap = 512 * scale;
     float t = ((float)R + 0.5f) / (float)scale + (float)FIRST_LINE - sp->yf;
@@ -133,9 +187,11 @@ static void draw_moved_row(const sprite_t *sp, int R) {
     uint32_t code = vram[tm] | (((uint32_t)attr << 12) & 0xF0000u);
     if (attr & 0x0008) code = (code & ~7u) | (f->anim & 7);
     else if (attr & 0x0004) code = (code & ~3u) | (f->anim & 3);
+    code &= s.gfx.spr_mask;
     if (attr & 0x0002) trow ^= 0x0F;
-    const uint8_t *gfx = s.gfx.spr + ((size_t)(code & s.gfx.spr_mask) << 8) + (trow << 4);
-    const uint32_t *pal = f->pens + ((attr >> 8) << 4);
+    const uint8_t *gfx = s.gfx.spr + ((size_t)code << 8) + (trow << 4);
+    int pal_idx = attr >> 8;
+    const uint32_t *pal = f->pens + (pal_idx << 4);
     int hflip = attr & 1;
     uint32_t *d = s.out + (size_t)R * s.pitch;
     int X = (int)SDL_floorf(sp->xf * (float)scale + 0.5f);
@@ -146,9 +202,16 @@ static void draw_moved_row(const sprite_t *sp, int R) {
         for (int i = 0; i < 16; i++) {
             if (!zx[i]) continue;
             int c = hflip ? gfx[15 - i] : gfx[i];
-            for (int k = 0; k < scale; k++, X++) {
-                if (X >= wrap) X -= wrap;
-                if (c && X < ow) d[X] = pal[c];
+            if (c) {
+                uint32_t col = pal[c];
+                int use_alpha = sp->alpha || (sp->shadow_check && is_shadow_tile(code, pal_idx, col));
+                for (int k = 0; k < scale; k++, X++) {
+                    if (X >= wrap) X -= wrap;
+                    if (X < ow) d[X] = use_alpha ? blend50(d[X], col) : col;
+                }
+            } else {
+                X += scale;
+                if (X >= wrap) X %= wrap;
             }
         }
         return;
@@ -163,7 +226,11 @@ static void draw_moved_row(const sprite_t *sp, int R) {
         if (X >= ow) continue;
         int i = cm[c];
         int v = hflip ? gfx[15 - i] : gfx[i];
-        if (v) d[X] = pal[v];
+        if (v) {
+            uint32_t col = pal[v];
+            int use_alpha = sp->alpha || (sp->shadow_check && is_shadow_tile(code, pal_idx, col));
+            d[X] = use_alpha ? blend50(d[X], col) : col;
+        }
     }
 }
 
@@ -171,7 +238,6 @@ static void draw_moved_row(const sprite_t *sp, int R) {
 static void draw_lines(int g0, int g1) {
     const int scale = s.scale, pitch = s.pitch;
     const ng_video_frame_t *f = s.f;
-    const uint16_t *vram = f->vram;
     uint32_t backdrop = f->show_video ? f->pens[0xFFF] : 0xFF000000u;
     const int ow = W * scale;
 
@@ -187,22 +253,28 @@ static void draw_lines(int g0, int g1) {
         const uint8_t *zxrom = s.gfx.zoom_x;
         for (int k = 0; k < s.nspr; k++) {
             const sprite_t *sp = &s.spr[k];
+            const ng_video_frame_t *sf = sp->frame;
+            const uint16_t *vram = sf->vram;
             int offscreen = sp->x >= 0x140 && sp->x <= 0x1F0;
             for (int gl = g0; gl < g1; gl++) {
                 int scanline = gl + FIRST_LINE;
                 if (sp->moved) {
                     /* counted at its nearest whole line; drawn row by row where it is */
                     int counted = on_line(scanline, sp->y, sp->rows);
-                    if (counted && count[gl] >= 96) continue;
-                    if (counted) count[gl]++;
-                    else if (count[gl] >= 96) continue;
+                    if (!sp->ghost) {
+                        if (counted && count[gl] >= 96) continue;
+                        if (counted) count[gl]++;
+                        else if (count[gl] >= 96) continue;
+                    }
                     if (offscreen) continue;
                     for (int sub = 0; sub < scale; sub++) draw_moved_row(sp, gl * scale + sub);
                     continue;
                 }
                 if (!on_line(scanline, sp->y, sp->rows)) continue;
-                if (count[gl] >= 96) continue;
-                count[gl]++;
+                if (!sp->ghost) {
+                    if (count[gl] >= 96) continue;
+                    count[gl]++;
+                }
                 if (offscreen) continue;
                 int sprite_line = (scanline - sp->y) & 0x1FF;
                 /* the original shrink draws the game line as blocks; the true one moves through it */
@@ -214,11 +286,13 @@ static void draw_lines(int g0, int g1) {
                     uint32_t tm = (uint32_t)(sp->n << 6) | (uint32_t)(tile << 1);
                     uint16_t attr = vram[tm + 1];
                     uint32_t code = vram[tm] | (((uint32_t)attr << 12) & 0xF0000u);
-                    if (attr & 0x0008) code = (code & ~7u) | (f->anim & 7);
-                    else if (attr & 0x0004) code = (code & ~3u) | (f->anim & 3);
+                    if (attr & 0x0008) code = (code & ~7u) | (sf->anim & 7);
+                    else if (attr & 0x0004) code = (code & ~3u) | (sf->anim & 3);
+                    code &= s.gfx.spr_mask;
                     if (attr & 0x0002) trow ^= 0x0F;
-                    const uint8_t *gfx = s.gfx.spr + ((size_t)(code & s.gfx.spr_mask) << 8) + (trow << 4);
-                    const uint32_t *pal = f->pens + ((attr >> 8) << 4);
+                    const uint8_t *gfx = s.gfx.spr + ((size_t)code << 8) + (trow << 4);
+                    int pal_idx = attr >> 8;
+                    const uint32_t *pal = sf->pens + (pal_idx << 4);
                     int hflip = attr & 1;
 
                     if (s.shrink == RENDER_SHRINK_ORIGINAL) {
@@ -230,9 +304,14 @@ static void draw_lines(int g0, int g1) {
                             int c = hflip ? gfx[15 - i] : gfx[i];
                             if (c && px < W) {
                                 uint32_t col = pal[c];
+                                int use_alpha = sp->alpha || (sp->shadow_check && is_shadow_tile(code, pal_idx, col));
                                 for (int yy = 0; yy < scale; yy++) {
                                     uint32_t *d = s.out + (size_t)(gl * scale + yy) * pitch + px * scale;
-                                    for (int xx = 0; xx < scale; xx++) d[xx] = col;
+                                    if (use_alpha) {
+                                        for (int xx = 0; xx < scale; xx++) d[xx] = blend50(d[xx], col);
+                                    } else {
+                                        for (int xx = 0; xx < scale; xx++) d[xx] = col;
+                                    }
                                 }
                             }
                             px = (px + 1) & 0x1FF;
@@ -247,7 +326,11 @@ static void draw_lines(int g0, int g1) {
                             if (X >= ow) continue;
                             int i = cm[c];
                             int v = hflip ? gfx[15 - i] : gfx[i];
-                            if (v) d[X] = pal[v];
+                            if (v) {
+                                uint32_t col = pal[v];
+                                int use_alpha = sp->alpha || (sp->shadow_check && is_shadow_tile(code, pal_idx, col));
+                                d[X] = use_alpha ? blend50(d[X], col) : col;
+                            }
                         }
                     }
                 }
@@ -405,12 +488,354 @@ static void make_colmap_w(int scale) {
     s.colmap_w_ready = scale;
 }
 
+/* ---- 30 Hz VFX de-flickering ring buffer ---- */
+
+static int df_parse_chains(const uint16_t *v, df_chain_t *out) {
+    int nch = 0;
+    for (int n = 0; n < 381; n++) {
+        uint16_t ctl = v[0x8200 + n], zoom = v[0x8000 + n];
+        df_chain_t *c;
+        if (!(ctl & 0x40) || nch == 0) {
+            c = &out[nch++];
+            c->head = n; c->len = 0; c->rows = ctl & 0x3F; c->y = 0x200 - (ctl >> 7);
+            c->zy = zoom & 0xFF; c->vis = 0;
+            uint16_t attr = v[(n << 6) + 1];
+            c->tile0 = v[n << 6] | (((uint32_t)attr << 12) & 0xF0000u);
+            c->pal = (uint8_t)(attr >> 8);
+            c->x[0] = v[0x8400 + n] >> 7;
+        } else {
+            c = &out[nch - 1];
+            c->x[c->len] = (c->x[c->len - 1] + c->zx[c->len - 1] + 1) & 0x1FF;
+        }
+        c->zx[c->len] = (zoom >> 8) & 0x0F;
+        int x = c->x[c->len];
+        c->len++;
+        if (c->rows && !c->vis && !(x >= 0x140 && x <= 0x1F0)) {
+            int h = (c->rows > 0x20 ? 0x20 : c->rows) * 16;
+            if (((16 - c->y) & 0x1FF) < h || ((c->y - 16) & 0x1FF) < 224) c->vis = 1;
+        }
+    }
+    return nch;
+}
+
+/* Greedy nearest 1-to-1 chain match on (len, rows, pal) within max_d each way. */
+static void df_match(const df_chain_t *A, int na, const df_chain_t *B, int nb,
+                     int max_d, int only_unmatched_a, const int *skip_a,
+                     int only_unmatched_b, const int *skip_b,
+                     int *a_to_b, int *b_to_a) {
+    static df_pair_t pairs[381 * 381];
+    for (int i = 0; i < na; i++) a_to_b[i] = -1;
+    for (int j = 0; j < nb; j++) b_to_a[j] = -1;
+    int np = 0;
+    for (int i = 0; i < na; i++) {
+        if (!A[i].rows || (only_unmatched_a && skip_a[i] >= 0)) continue;
+        for (int j = 0; j < nb; j++) {
+            if (!B[j].rows || (only_unmatched_b && skip_b[j] >= 0)) continue;
+            if (A[i].len != B[j].len || A[i].rows != B[j].rows || A[i].pal != B[j].pal) continue;
+            int dx = abs(df_wrapd(B[j].x[0] - A[i].x[0]));
+            int dy = abs(df_wrapd(B[j].y - A[i].y));
+            if (dx > max_d || dy > max_d) continue;
+            df_pair_t *q = &pairs[np++];
+            q->a = i; q->b = j;
+            q->cost = 4 * (dx + dy) + (A[i].tile0 != B[j].tile0 ? 8 : 0) + (A[i].head != B[j].head ? 2 : 0);
+        }
+    }
+    qsort(pairs, (size_t)np, sizeof(df_pair_t), df_by_cost);
+    for (int k = 0; k < np; k++) {
+        const df_pair_t *q = &pairs[k];
+        if (a_to_b[q->a] >= 0 || b_to_a[q->b] >= 0) continue;
+        a_to_b[q->a] = q->b;
+        b_to_a[q->b] = q->a;
+    }
+}
+
+/* Match persistent chains ignoring palette (for Z-order anchoring). */
+static void df_match_any(const df_chain_t *A, int na, const df_chain_t *B, int nb,
+                         int max_d, int *a_to_b, int *b_to_a) {
+    static df_pair_t pairs[381 * 381];
+    for (int i = 0; i < na; i++) a_to_b[i] = -1;
+    for (int j = 0; j < nb; j++) b_to_a[j] = -1;
+    int np = 0;
+    for (int i = 0; i < na; i++) {
+        if (!A[i].rows) continue;
+        for (int j = 0; j < nb; j++) {
+            if (!B[j].rows) continue;
+            if (A[i].len != B[j].len || A[i].rows != B[j].rows) continue;
+            int dx = abs(df_wrapd(B[j].x[0] - A[i].x[0]));
+            int dy = abs(df_wrapd(B[j].y - A[i].y));
+            if (dx > max_d || dy > max_d) continue;
+            df_pair_t *q = &pairs[np++];
+            q->a = i; q->b = j;
+            q->cost = 4 * (dx + dy) + (A[i].pal != B[j].pal ? 16 : 0) +
+                      (A[i].tile0 != B[j].tile0 ? 8 : 0) + (A[i].head != B[j].head ? 2 : 0);
+        }
+    }
+    qsort(pairs, (size_t)np, sizeof(df_pair_t), df_by_cost);
+    for (int k = 0; k < np; k++) {
+        const df_pair_t *q = &pairs[k];
+        if (a_to_b[q->a] >= 0 || b_to_a[q->b] >= 0) continue;
+        a_to_b[q->a] = q->b;
+        b_to_a[q->b] = q->a;
+    }
+}
+
+void render_deflicker_reset(void) {
+    df.head = 0;
+    df.count = 0;
+    memset(df.flicker_on, 0, sizeof(df.flicker_on));
+    memset(df.vel_x, 0, sizeof(df.vel_x));
+    memset(df.vel_y, 0, sizeof(df.vel_y));
+    memset(df.cut, 0, sizeof(df.cut));
+}
+
+void render_deflicker_push(const ng_video_frame_t *f) {
+    int cur = df.count ? ((df.head + 1) & 3) : 0;
+    memcpy(df.vram[cur], f->vram, sizeof(df.vram[cur]));
+    memcpy(df.pens[cur], f->pens, sizeof(df.pens[cur]));
+    df.frame[cur] = *f;
+    df.frame[cur].vram = df.vram[cur];
+    df.frame[cur].pens = df.pens[cur];
+    df.nchains[cur] = df_parse_chains(df.vram[cur], df.chains[cur]);
+    memset(df.flicker_on[cur], 0, sizeof(df.flicker_on[cur]));
+    memset(df.vel_x[cur], 0, sizeof(df.vel_x[cur]));
+    memset(df.vel_y[cur], 0, sizeof(df.vel_y[cur]));
+    df.cut[cur] = 0;
+    df.head = cur;
+    if (df.count < 4) df.count++;
+
+    if (!f->show_video || !f->show_sprites) { df.cut[cur] = 1; return; }
+    if (df.count < 2) return;
+
+    int prev1 = (cur + 3) & 3;
+    int nc = df.nchains[cur], n1 = df.nchains[prev1];
+    static int c2p1[381], p12c[381], c2p2[381], p22c[381];
+    df_match(df.chains[cur], nc, df.chains[prev1], n1, 32, 0, NULL, 0, NULL, c2p1, p12c);
+
+    int vis_cur = 0, vis_matched = 0;
+    for (int i = 0; i < nc; i++) {
+        if (df.chains[cur][i].rows && df.chains[cur][i].vis) {
+            vis_cur++;
+            if (c2p1[i] >= 0) vis_matched++;
+        }
+    }
+    if (!df.frame[prev1].show_video || !df.frame[prev1].show_sprites ||
+        (vis_cur >= 8 && vis_matched * 4 < vis_cur)) {
+        df.cut[cur] = 1;
+        return;
+    }
+
+    if (df.count < 3) return;
+    int prev2 = (cur + 2) & 3;
+    if (df.cut[prev1] || !df.frame[prev2].show_video || !df.frame[prev2].show_sprites) return;
+    int n2 = df.nchains[prev2];
+    /* Unmatched in prev1 vs cur, matched against prev2: ON-phase 30 Hz VFX */
+    static int p2_skip[381];
+    static int p2_to_p1[381], p1_to_p2[381];
+    df_match(df.chains[prev1], n1, df.chains[prev2], n2, 32, 0, NULL, 0, NULL, p1_to_p2, p2_to_p1);
+    for (int j = 0; j < n2; j++) p2_skip[j] = p2_to_p1[j];
+    df_match(df.chains[cur], nc, df.chains[prev2], n2, 64, 1, c2p1, 1, p2_skip, c2p2, p22c);
+
+    for (int i = 0; i < nc; i++) {
+        const df_chain_t *c = &df.chains[cur][i];
+        if (!c->rows || !c->vis || c2p1[i] >= 0 || c2p2[i] < 0) continue;
+        const df_chain_t *p = &df.chains[prev2][c2p2[i]];
+        df.flicker_on[cur][i] = 1;
+        df.vel_x[cur][i] = (int16_t)df_wrapd(c->x[0] - p->x[0]);
+        df.vel_y[cur][i] = (int16_t)df_wrapd(c->y - p->y);
+    }
+}
+
+static void prepare_ghosts(const ng_video_frame_t *f, const render_geom_t *geom,
+                           int cur_slot, int lag) {
+    /* First build base sprite list with per-chain [start, end) ranges in base[]. */
+    static sprite_t base[381];
+    static int ch_start[381], ch_end[381];
+    int nbase = 0;
+    const df_chain_t *cc = df.chains[cur_slot];
+    int nc = df.nchains[cur_slot];
+
+    for (int i = 0; i < nc; i++) {
+        const df_chain_t *c = &cc[i];
+        ch_start[i] = nbase;
+        if (c->rows == 0) { ch_end[i] = nbase; continue; }
+        int on_flag = 0;
+        /* ON-phase 30 Hz detection */
+        if (df.flicker_on[cur_slot][i]) on_flag = 1;
+        for (int k = 0; k < c->len; k++) {
+            int n = c->head + k;
+            sprite_t *sp = &base[nbase++];
+            sp->x = c->x[k]; sp->y = c->y; sp->rows = c->rows; sp->zy = c->zy; sp->zx = c->zx[k]; sp->n = n;
+            sp->moved = 0;
+            sp->frame = f;
+            sp->alpha = (uint8_t)on_flag;
+            sp->ghost = 0;
+            sp->shadow_check = 1;
+            if (geom) {
+                const render_geom_t *g = &geom[n];
+                if (g->x != (float)sp->x || g->y != (float)sp->y || g->w != (float)(sp->zx + 1) || g->h != (float)(sp->zy + 1)) {
+                    sp->moved = 1;
+                    sp->xf = g->x; sp->yf = g->y; sp->wf = g->w; sp->hf = g->h < 1.0f ? 1.0f : g->h;
+                    sp->x = (int)SDL_floorf(g->x + 0.5f) & 0x1FF;
+                    sp->y = (int)SDL_floorf(g->y + 0.5f) & 0x1FF;
+                    if (s.colmap_w_ready != s.scale) make_colmap_w(s.scale);
+                }
+            }
+        }
+        ch_end[i] = nbase;
+    }
+
+    /* Determine source frame for OFF-phase ghosts */
+    if (!f->show_video || !f->show_sprites || df.cut[cur_slot] || df.count < (lag ? 3 : 2)) {
+        memcpy(s.spr, base, (size_t)nbase * sizeof(sprite_t));
+        s.nspr = nbase;
+        return;
+    }
+
+    int src_slot = (cur_slot + 3) & 3;   /* t-1 (lag 0) or t-2 (lag 1) */
+    if (!df.frame[src_slot].show_video || !df.frame[src_slot].show_sprites) {
+        memcpy(s.spr, base, (size_t)nbase * sizeof(sprite_t));
+        s.nspr = nbase;
+        return;
+    }
+
+    const df_chain_t *sc = df.chains[src_slot];
+    int ns = df.nchains[src_slot];
+    static int s2c[381], c2s[381], s2next[381], next2s[381], c2prev2[381], prev22c[381];
+    static uint8_t is_ghost[381];
+    static float g_dx[381], g_dy[381];
+    memset(is_ghost, 0, sizeof(is_ghost));
+    memset(g_dx, 0, sizeof(g_dx));
+    memset(g_dy, 0, sizeof(g_dy));
+
+    /* Match persistent chains for Z-order anchoring */
+    df_match_any(sc, ns, cc, nc, 64, s2c, c2s);
+
+    int nghost = 0;
+    if (lag == 1) {
+        int next_slot = df.head;          /* t */
+        int nn = df.nchains[next_slot];
+        if (!df.cut[next_slot] && df.frame[next_slot].show_video && df.frame[next_slot].show_sprites) {
+            static int s_to_c_pal[381], c_to_s_pal[381], n_to_c_pal[381], c_to_n_pal[381];
+            df_match(sc, ns, cc, nc, 32, 0, NULL, 0, NULL, s_to_c_pal, c_to_s_pal);
+            df_match(df.chains[next_slot], nn, cc, nc, 32, 0, NULL, 0, NULL, n_to_c_pal, c_to_n_pal);
+            /* OFF-phase: present in src (t-2), absent in cur (t-1), matched in next (t) */
+            df_match(sc, ns, df.chains[next_slot], nn, 64, 1, s_to_c_pal, 1, n_to_c_pal, s2next, next2s);
+            for (int j = 0; j < ns; j++) {
+                if (!sc[j].rows || !sc[j].vis || s_to_c_pal[j] >= 0 || s2next[j] < 0) continue;
+                const df_chain_t *nx = &df.chains[next_slot][s2next[j]];
+                is_ghost[j] = 1;
+                g_dx[j] = (float)df_wrapd(nx->x[0] - sc[j].x[0]) * 0.5f;
+                g_dy[j] = (float)df_wrapd(nx->y - sc[j].y) * 0.5f;
+                nghost++;
+            }
+            /* Also catch ON-phase in t-1 not yet flagged by push (absent in t-2 and t, matched in t-3) */
+            if (df.count >= 4) {
+                int p3_slot = (cur_slot + 2) & 3;
+                if (!df.cut[p3_slot]) {
+                    df_match(cc, nc, df.chains[p3_slot], df.nchains[p3_slot], 64, 1, c_to_s_pal, 0, NULL, c2prev2, prev22c);
+                    for (int i = 0; i < nc; i++) {
+                        if (c_to_s_pal[i] < 0 && c_to_n_pal[i] < 0 && c2prev2[i] >= 0 && cc[i].vis) {
+                            for (int p = ch_start[i]; p < ch_end[i]; p++) base[p].alpha = 1;
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        /* lag == 0: src is t-1; carry over chains that were confirmed ON-phase at t-1 and absent in t */
+        static int s_to_c_pal[381], c_to_s_pal[381];
+        df_match(sc, ns, cc, nc, 32, 0, NULL, 0, NULL, s_to_c_pal, c_to_s_pal);
+        for (int j = 0; j < ns; j++) {
+            if (!sc[j].rows || !sc[j].vis || !df.flicker_on[src_slot][j] || s_to_c_pal[j] >= 0) continue;
+            is_ghost[j] = 1;
+            int vx = df.vel_x[src_slot][j], vy = df.vel_y[src_slot][j];
+            if (abs(vx) <= 16 && abs(vy) <= 16) {
+                g_dx[j] = (float)vx * 0.5f;
+                g_dy[j] = (float)vy * 0.5f;
+            }
+            nghost++;
+        }
+    }
+
+    if (!nghost) {
+        memcpy(s.spr, base, (size_t)nbase * sizeof(sprite_t));
+        s.nspr = nbase;
+        return;
+    }
+
+    /* Anchor each ghost chain j in base[] between nearest matched preceding chain and following chain. */
+    static int ins_head[382];
+    static int ins_next[381];
+    static int ins_tail[382];
+    for (int p = 0; p <= nbase; p++) { ins_head[p] = -1; ins_tail[p] = -1; }
+    for (int j = 0; j < ns; j++) {
+        if (!is_ghost[j]) continue;
+        int pos = -1, before = -1;
+        for (int a = j - 1; a >= 0; a--) {
+            if (s2c[a] >= 0 && ch_end[s2c[a]] > ch_start[s2c[a]]) { pos = ch_end[s2c[a]]; break; }
+        }
+        for (int b = j + 1; b < ns; b++) {
+            if (s2c[b] >= 0 && ch_end[s2c[b]] > ch_start[s2c[b]]) { before = ch_start[s2c[b]]; break; }
+        }
+        if (pos < 0) pos = (before >= 0) ? before : nbase;
+        else if (before >= 0 && pos > before) pos = before;
+        ins_next[j] = -1;
+        if (ins_head[pos] < 0) ins_head[pos] = ins_tail[pos] = j;
+        else { ins_next[ins_tail[pos]] = j; ins_tail[pos] = j; }
+    }
+
+    /* Emit merged s.spr[] in a single pass */
+    int out_n = 0;
+    const ng_video_frame_t *sf = &df.frame[src_slot];
+    for (int p = 0; p <= nbase; p++) {
+        for (int j = ins_head[p]; j >= 0; j = ins_next[j]) {
+            const df_chain_t *c = &sc[j];
+            for (int k = 0; k < c->len && out_n < MAX_SPR; k++) {
+                sprite_t *sp = &s.spr[out_n++];
+                float xf = (float)c->x[k] + g_dx[j];
+                float yf = (float)c->y + g_dy[j];
+                if (xf < 0) xf += 512.0f; else if (xf >= 512.0f) xf -= 512.0f;
+                if (yf <= 0) yf += 512.0f; else if (yf > 512.0f) yf -= 512.0f;
+                sp->x = (int)SDL_floorf(xf + 0.5f) & 0x1FF;
+                sp->y = (int)SDL_floorf(yf + 0.5f) & 0x1FF;
+                sp->rows = c->rows; sp->zy = c->zy; sp->zx = c->zx[k]; sp->n = c->head + k;
+                sp->frame = sf;
+                sp->alpha = 1;
+                sp->ghost = 1;
+                sp->shadow_check = 0;
+                if (g_dx[j] != 0.0f || g_dy[j] != 0.0f) {
+                    sp->moved = 1;
+                    sp->xf = xf; sp->yf = yf; sp->wf = (float)(c->zx[k] + 1); sp->hf = (float)(c->zy + 1);
+                    if (s.colmap_w_ready != s.scale) make_colmap_w(s.scale);
+                } else {
+                    sp->moved = 0;
+                }
+            }
+        }
+        if (p < nbase && out_n < MAX_SPR) s.spr[out_n++] = base[p];
+    }
+    s.nspr = out_n;
+}
+
 static void prepare(const ng_video_frame_t *f, const render_geom_t *geom, const render_opts_t *o, uint32_t *out, int pitch) {
     int scale = o->scale < 1 ? 1 : o->scale > RENDER_MAX_SCALE ? RENDER_MAX_SCALE : o->scale;
-    s.f = f; s.scale = scale; s.shrink = o->shrink; s.crt = o->crt; s.out = out; s.pitch = pitch;
+    s.f = f; s.scale = scale; s.shrink = o->shrink; s.crt = o->crt; s.deflicker = o->deflicker;
+    s.out = out; s.pitch = pitch;
     ng_video_gfx(&s.gfx);
     if (s.colmap_scale != scale) make_colmap(scale);
     if (s.crt && s.beam_scale != scale) make_beam(scale);
+
+    if (o->deflicker && df.count > 0) {
+        int lag = (o->deflicker == 2 && df.count >= 2) ? 1 : 0;
+        int cur_slot = lag ? ((df.head + 3) & 3) : df.head;
+        /* Only use ring-buffer history when the rendered frame matches the expected slot. */
+        if (f->vram[0x8200 + 129] == df.vram[cur_slot][0x8200 + 129] &&
+            f->vram[0x8200 + 255] == df.vram[cur_slot][0x8200 + 255] &&
+            f->vram[0x8400] == df.vram[cur_slot][0x8400]) {
+            prepare_ghosts(f, geom, cur_slot, lag);
+            return;
+        }
+    }
 
     /* the sprite list, chains resolved */
     int x = 0, y = 0, rows = 0, zy = 0, zx = 0;
@@ -432,6 +857,10 @@ static void prepare(const ng_video_frame_t *f, const render_geom_t *geom, const 
         sprite_t *sp = &s.spr[s.nspr++];
         sp->x = x; sp->y = y; sp->rows = rows; sp->zy = zy; sp->zx = zx; sp->n = n;
         sp->moved = 0;
+        sp->frame = f;
+        sp->alpha = 0;
+        sp->ghost = 0;
+        sp->shadow_check = (uint8_t)(o->deflicker != 0);
         if (geom) {
             const render_geom_t *g = &geom[n];
             if (g->x != (float)x || g->y != (float)y || g->w != (float)(zx + 1) || g->h != (float)(zy + 1)) {

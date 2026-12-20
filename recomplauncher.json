@@ -117,6 +117,17 @@
       "defaults": { "filter": "sharp" }
     },
     {
+      "id": "transparency",
+      "label": "Transparency",
+      "group": "Display",
+      "help": "Smooth draws player and ball shadows and 30 Hz flickering effects (like the home-run ball trail) at 50% transparency. Original is the console's own output.",
+      "choices": [
+        { "label": "Smooth (50%)", "set": { "transparency": "smooth" } },
+        { "label": "Original", "set": { "transparency": "original" } }
+      ],
+      "defaults": { "transparency": "smooth" }
+    },
+    {
       "id": "motion",
       "label": "Motion",
       "group": "Display",

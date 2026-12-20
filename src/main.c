@@ -115,6 +115,8 @@ int main(int argc, char **argv) {
                "  --render-check-dump DIR  ... and write the first mismatches there\n"
                "  --render-bench SCALE  time the frame renderer at SCALE (1-4)\n"
                "  --motion-shot FRAME:FILE  in-between frames before FRAME at 4x, as FILE-0..3.png\n"
+               "  --deflicker-shot FRAME:PREFIX  before/after 2x PNGs at FRAME and FRAME+1\n"
+               "  --deflicker-raw FROM-TO:MODE:FILE  raw 2x BGRA frames (before|after|split)\n"
                "  --achievements-json   print the achievements list RecompLauncher hosts, and quit\n"
                "  --ach-log             (headless) each game event the achievements see\n"
                "  --ach-human SIDE      (headless) count side 0 (visitors) or 1 (home) as the player's\n"

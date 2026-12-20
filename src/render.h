@@ -17,6 +17,7 @@ typedef struct {
     int scale;                  /* 1-4 */
     int shrink;                 /* RENDER_SHRINK_* */
     int crt;                    /* scanlines (each game line's rows lit like a beam), soft edges */
+    int deflicker;              /* 0 = hardware exact, 1 = 50% alpha (lag 0), 2 = 50% alpha (lag 1, motion) */
 } render_opts_t;
 
 /* A sprite's place in game pixels, for in-between frames (motion.c): x of
@@ -39,4 +40,7 @@ void render_from_fb(const uint32_t *fb, const render_opts_t *o, uint32_t *out, i
 /* Scale2x (EPX): `src` w x h to `dst` 2w x 2h, rounding stair-stepped diagonals
  * and keeping flat areas and straight edges as they are. */
 void render_scale2x(const uint32_t *src, int w, int h, int src_pitch, uint32_t *dst, int dst_pitch);
+/* Frame history for 30 Hz VFX de-flickering: push once per new game frame. */
+void render_deflicker_reset(void);
+void render_deflicker_push(const ng_video_frame_t *f);
 void render_shutdown(void);

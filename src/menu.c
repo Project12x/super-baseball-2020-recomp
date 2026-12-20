@@ -37,7 +37,7 @@ static float s_left_arrow[MAX_ITEMS], s_arrow_w;   /* where each row's "<" is */
 enum {
     I_RESUME = 1, I_DISPLAY, I_SOUND, I_CTRL1, I_CTRL2, I_QUIT, I_BACK,
     I_WINDOW, I_SHAPE, I_FILTER, I_INTEGER, I_PACING, I_VSYNC, I_MUSIC, I_EFFECTS, I_DEFAULTS,
-    I_RESOLUTION, I_SHRINK, I_MOTION, I_LANGUAGE, I_ACHIEVEMENTS, I_POPUPS, I_HOWTO, I_FIELDING,
+    I_RESOLUTION, I_SHRINK, I_TRANSPARENCY, I_MOTION, I_LANGUAGE, I_ACHIEVEMENTS, I_POPUPS, I_HOWTO, I_FIELDING,
     I_BIND0 = 100, I_ACH0 = 200, I_INFO0 = 300
 };
 
@@ -211,13 +211,19 @@ static void build(void) {
                  160, "%s", c->fullscreen ? "Full screen" : "Windowed");
         snprintf(add(K_CHOICE, I_SHAPE, "Picture shape", shape_help[c->aspect])->value, 160, "%s", shape[c->aspect]);
         snprintf(add(K_CHOICE, I_RESOLUTION, "Resolution", res_help)->value, 160, "%s", resolution[c->resolution]);
-        if (c->resolution != RES_ORIGINAL)
+        if (c->resolution != RES_ORIGINAL) {
             snprintf(add(K_CHOICE, I_SHRINK, "Shrunk sprites", c->shrink == SHRINK_SMOOTH ?
                          "Recommended. The game shrinks sprites for distance: far fielders, the ball, zooms. Smooth "
                          "scales each one whole, so it keeps its detail." :
                          "Shrinks sprites as the hardware did, by dropping whole lines and pixels: blockier and "
                          "grainier, exactly as on the console.")->value,
                      160, "%s", c->shrink == SHRINK_SMOOTH ? "Smooth" : "Original");
+            snprintf(add(K_CHOICE, I_TRANSPARENCY, "Transparency", c->transparency == TRANSPARENCY_SMOOTH ?
+                         "Recommended. Draws player and ball shadows and 30 Hz flickering effects (such as the "
+                         "home-run ball trail) at 50% transparency instead of solid black or blinking." :
+                         "Draws shadows solid black and blinking effects every other frame, as on the console.")->value,
+                     160, "%s", c->transparency == TRANSPARENCY_SMOOTH ? "Smooth (50%)" : "Original");
+        }
         snprintf(add(K_CHOICE, I_FILTER, "Filter", filter_help[c->filter])->value, 160, "%s", filter[c->filter]);
         snprintf(add(K_CHOICE, I_INTEGER, "Integer scaling", c->integer ?
                      "Only whole-number sizes (2x, 3x...): every pixel exactly the same size. The picture may not "
@@ -365,6 +371,7 @@ static void change(int dir) {
     case I_FILTER: c->filter = (c->filter + step + FILTER_COUNT) % FILTER_COUNT; break;
     case I_RESOLUTION: c->resolution = (c->resolution + step + RES_COUNT) % RES_COUNT; break;
     case I_SHRINK: c->shrink = (c->shrink + step + SHRINK_COUNT) % SHRINK_COUNT; break;
+    case I_TRANSPARENCY: c->transparency = (c->transparency + step + TRANSPARENCY_COUNT) % TRANSPARENCY_COUNT; break;
     case I_MOTION: c->motion = (c->motion + step + MOTION_COUNT) % MOTION_COUNT; break;
     case I_LANGUAGE:
         c->language = (c->language + step + LANG_COUNT) % LANG_COUNT;

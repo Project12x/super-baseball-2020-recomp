@@ -80,6 +80,7 @@ static const char *const k_aspect[] = { "tv", "square", "stretch" };
 static const char *const k_filter[] = { "sharp", "smooth", "pixels", "crt", "edges" };
 static const char *const k_resolution[] = { "auto", "original", "2x", "3x", "4x" };
 static const char *const k_shrink[] = { "smooth", "original" };
+static const char *const k_transparency[] = { "smooth", "original" };
 static const char *const k_motion[] = { "smooth", "off" };
 static const char *const k_language[] = { "english", "japanese" };
 static const char *const k_pacing[] = { "original", "display" };
@@ -102,6 +103,7 @@ static void load_config(void) {
     s_cfg.filter = pick(settings_get("filter", NULL), k_filter, FILTER_COUNT, FILTER_SHARP);
     s_cfg.resolution = pick(settings_get("resolution", NULL), k_resolution, RES_COUNT, RES_AUTO);
     s_cfg.shrink = pick(settings_get("shrink", NULL), k_shrink, SHRINK_COUNT, SHRINK_SMOOTH);
+    s_cfg.transparency = pick(settings_get("transparency", NULL), k_transparency, TRANSPARENCY_COUNT, TRANSPARENCY_SMOOTH);
     s_cfg.motion = pick(settings_get("motion", NULL), k_motion, MOTION_COUNT, MOTION_SMOOTH);
     s_cfg.language = pick(settings_get("language", NULL), k_language, LANG_COUNT, LANG_ENGLISH);
     s_cfg.integer = settings_get_int("integer_scale", 0, 0, 1);
@@ -118,6 +120,7 @@ static void save_config(void) {
     settings_set("filter", k_filter[s_cfg.filter]);
     settings_set("resolution", k_resolution[s_cfg.resolution]);
     settings_set("shrink", k_shrink[s_cfg.shrink]);
+    settings_set("transparency", k_transparency[s_cfg.transparency]);
     settings_set("motion", k_motion[s_cfg.motion]);
     settings_set("language", k_language[s_cfg.language]);
     settings_set_int("integer_scale", s_cfg.integer);
@@ -255,8 +258,11 @@ static void make_picture_now(void) {
     void *pixels;
     int pitch;
     if (!SDL_LockTexture(s_hi, NULL, &pixels, &pitch)) { s_cur = s_tex; return; }
-    render_opts_t o = { scale, s_cfg.shrink == SHRINK_ORIGINAL ? RENDER_SHRINK_ORIGINAL : RENDER_SHRINK_TRUE, crt };
-    if (window_motion_active() && motion_ready() && !menu_is_open()) {
+    int motion_here = window_motion_active() && motion_ready() && !menu_is_open();
+    int deflicker = (s_cfg.resolution != RES_ORIGINAL && s_cfg.transparency == TRANSPARENCY_SMOOTH)
+                    ? (motion_here ? 2 : 1) : 0;
+    render_opts_t o = { scale, s_cfg.shrink == SHRINK_ORIGINAL ? RENDER_SHRINK_ORIGINAL : RENDER_SHRINK_TRUE, crt, deflicker };
+    if (motion_here) {
         static render_geom_t geom[381];
         const ng_video_frame_t *fr = motion_frame(s_alpha, geom);
         render_frame_geom(fr, geom, &o, (uint32_t *)pixels, pitch / 4);
@@ -541,6 +547,7 @@ static int win_open(const char *title, int scale) {
     s_tex = SDL_CreateTexture(s_ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, GAME_W, GAME_H);
     s_cur = s_tex;
     render_init(0);
+    render_deflicker_reset();
     window_apply();
     fprintf(stderr, "[window] %s renderer, display %.2f Hz, vsync %s, in-between frames %s\n", SDL_GetRendererName(s_ren),
             s_refresh_hz, s_vsync_on ? "on" : "off", window_motion_active() ? "on" : "off");
@@ -582,6 +589,7 @@ static void win_audio(const int16_t *samples, size_t frames, int rate) {
 static bool win_frame(const uint32_t *fb, ng_input_t *in) {
     if (fb) {
         s_last_fb = fb; s_have_frame = 1; s_need_render = 1;
+        render_deflicker_push(ng_video_frame());
         /* s_next_ns is already the next frame's time: this one's is a period before */
         if (window_motion_active()) { motion_push(ng_video_frame()); s_motion_t0 = s_next_ns - (uint64_t)s_period_ns; }
         else motion_reset();
@@ -672,6 +680,7 @@ static void win_close(void) {
     settings_save();
     input_shutdown();
     if (s_audio) SDL_DestroyAudioStream(s_audio);
+    render_deflicker_reset();
     render_shutdown();
     if (s_hi) SDL_DestroyTexture(s_hi);
     if (s_tex) SDL_DestroyTexture(s_tex);

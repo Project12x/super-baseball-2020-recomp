@@ -7,6 +7,7 @@ enum { ASPECT_TV, ASPECT_SQUARE, ASPECT_STRETCH, ASPECT_COUNT };
 enum { FILTER_SHARP, FILTER_SMOOTH, FILTER_PIXELS, FILTER_CRT, FILTER_EDGES, FILTER_COUNT };
 enum { RES_AUTO, RES_ORIGINAL, RES_2X, RES_3X, RES_4X, RES_COUNT };
 enum { SHRINK_SMOOTH, SHRINK_ORIGINAL, SHRINK_COUNT };
+enum { TRANSPARENCY_SMOOTH, TRANSPARENCY_ORIGINAL, TRANSPARENCY_COUNT };
 enum { MOTION_SMOOTH, MOTION_OFF, MOTION_COUNT };
 /* The game has both: English is what it shows on a console of another region. */
 enum { LANG_ENGLISH, LANG_JAPANESE, LANG_COUNT };
@@ -15,7 +16,7 @@ enum { SYNC_VSYNC, SYNC_VRR, SYNC_OFF, SYNC_COUNT };
 
 typedef struct {
     int fullscreen, aspect, filter, integer, pacing, sync;
-    int resolution, shrink, motion;
+    int resolution, shrink, transparency, motion;
     int language;                       /* LANG_*: settings.ini language = english | japanese */
     int music, effects;                 /* percent */
 } video_config_t;
