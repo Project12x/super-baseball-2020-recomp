@@ -64,10 +64,14 @@ int main(void) {
     CHECK(wide_hud_sprite_shift(0x6000u, 0x04B2BAu, &bit) == 53 && bit == WIDE_HUD_PITCHER, "pitcher card shifts right");
     CHECK(wide_hud_sprite_shift(0x6000u, 0x04B32Au, &bit) == 53 && bit == WIDE_HUD_COUNT, "count box shifts right");
     CHECK(wide_hud_sprite_shift(0x6000u, 0x04B34Au, &bit) == 53 && bit == WIDE_HUD_DIAMOND, "base diamond shifts right");
-    CHECK(wide_hud_sprite_shift(0x6001u, 0x04B38Au, &bit) == 53 && bit == WIDE_HUD_DIAMOND, "runner icon 0 shifts right");
-    CHECK(wide_hud_sprite_shift(0x6001u, 0x04B394u, &bit) == 53 && bit == WIDE_HUD_DIAMOND, "runner icon 1 shifts right");
-    CHECK(wide_hud_sprite_shift(0x6001u, 0x04B39Eu, &bit) == 53 && bit == WIDE_HUD_DIAMOND, "runner icon 2 shifts right");
-    CHECK(wide_hud_sprite_shift(0x6001u, 0x04B3A8u, &bit) == 53 && bit == WIDE_HUD_DIAMOND, "runner icon 3 shifts right");
+    CHECK(wide_hud_sprite_shift(0x6001u, 0x04B362u, &bit) == 53 && bit == WIDE_HUD_DIAMOND, "on-base runner icon 0 shifts right");
+    CHECK(wide_hud_sprite_shift(0x6001u, 0x04B36Cu, &bit) == 53 && bit == WIDE_HUD_DIAMOND, "on-base runner icon 1 shifts right");
+    CHECK(wide_hud_sprite_shift(0x6001u, 0x04B376u, &bit) == 53 && bit == WIDE_HUD_DIAMOND, "on-base runner icon 2 shifts right");
+    CHECK(wide_hud_sprite_shift(0x6001u, 0x04B380u, &bit) == 53 && bit == WIDE_HUD_DIAMOND, "on-base runner icon 3 shifts right");
+    CHECK(wide_hud_sprite_shift(0x6001u, 0x04B38Au, &bit) == 53 && bit == WIDE_HUD_DIAMOND, "running runner icon 0 shifts right");
+    CHECK(wide_hud_sprite_shift(0x6001u, 0x04B394u, &bit) == 53 && bit == WIDE_HUD_DIAMOND, "running runner icon 1 shifts right");
+    CHECK(wide_hud_sprite_shift(0x6001u, 0x04B39Eu, &bit) == 53 && bit == WIDE_HUD_DIAMOND, "running runner icon 2 shifts right");
+    CHECK(wide_hud_sprite_shift(0x6001u, 0x04B3A8u, &bit) == 53 && bit == WIDE_HUD_DIAMOND, "running runner icon 3 shifts right");
     CHECK(wide_hud_sprite_shift(0x6001u, 0x04B28Au, &bit) == 0 && bit == 0, "wrong prio rejected");
     CHECK(wide_hud_sprite_shift(0x6000u, 0x04B38Au, &bit) == 0 && bit == 0, "runner icon wrong prio rejected");
     CHECK(wide_hud_sprite_shift(0x4AC0u, 0x038D66u, &bit) == 0 && bit == 0, "non-HUD sprite untouched");

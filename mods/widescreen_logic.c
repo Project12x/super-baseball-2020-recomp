@@ -73,7 +73,11 @@ int wide_hud_sprite_shift(uint16_t prio, uint32_t desc_addr, int *out_mask_bit) 
     }
     if (prio == 0x6001u) {
         switch (desc_addr) {
-        case 0x04B38Au: /* runner icons on base diamond (ROM table 0x003906) */
+        case 0x04B362u: /* on-base runner icons on base diamond (ROM table 0x003906, $1000B3 set) */
+        case 0x04B36Cu:
+        case 0x04B376u:
+        case 0x04B380u:
+        case 0x04B38Au: /* running runner icons on base diamond (ROM table 0x003906, $1000B2) */
         case 0x04B394u:
         case 0x04B39Eu:
         case 0x04B3A8u:

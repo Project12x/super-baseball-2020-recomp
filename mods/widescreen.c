@@ -35,7 +35,7 @@ typedef struct {
 
 static int s_on, s_force, s_log;
 static int s_hud_on, s_hud_force, s_hud_mask;
-static int s_logged_wide;
+static int s_logged_wide, s_diamond_queued;
 static plane_info_t s_plane[2];
 
 static void record_plane(int idx) {
@@ -154,9 +154,38 @@ static void fill_plane_wings(const plane_info_t *p, uint16_t cam_x, uint16_t cam
 static void hook_post_scroll(uint32_t addr, void *user) {
     (void)addr; (void)user;
     s_hud_mask = 0;
-    if (!widescreen_scene_wide()) return;
-
+    s_diamond_queued = 0;
     uint8_t df = ng_r8(DRAW_FLAGS);
+    int wide = widescreen_scene_wide();
+    int do_shift = wide && s_hud_on;
+
+    if (df & 0x20u) {
+        int mask = 0;
+        int diamond = 0;
+        uint16_t d1 = 0;
+        for (int step = 0; step < 256; step++) {
+            uint16_t nxt = ng_r16(QUEUE_BASE + (uint32_t)d1 + 2u);
+            if (nxt == 0x0014u || nxt == 0u || nxt >= 0x0C60u) break;
+            d1 = nxt;
+            uint16_t prio = ng_r16(QUEUE_BASE + (uint32_t)d1 + 0u);
+            uint32_t a3   = ng_r32(QUEUE_BASE + (uint32_t)d1 + 10u);
+            if (prio == 0x6000u && a3 == 0x04B34Au) diamond = 1;
+            if (do_shift) {
+                int bit = 0;
+                int dx = wide_hud_sprite_shift(prio, a3, &bit);
+                if (dx != 0) {
+                    int16_t sx = (int16_t)ng_r16(QUEUE_BASE + (uint32_t)d1 + 6u);
+                    ng_w16(QUEUE_BASE + (uint32_t)d1 + 6u, (uint16_t)(int16_t)(sx + dx));
+                    mask |= bit;
+                }
+            }
+        }
+        s_diamond_queued = diamond;
+        if (do_shift) s_hud_mask = mask;
+    }
+
+    if (!wide) return;
+
     uint32_t cam_base = (ng_r8(BUF_TOGGLE) & 1u) ? CAM_BUF_0 : CAM_BUF_1;
     uint16_t ax = ng_r16(cam_base + 0u);
     uint16_t ay = ng_r16(cam_base + 2u);
@@ -170,26 +199,6 @@ static void hook_post_scroll(uint32_t addr, void *user) {
         fill_plane_wings(&s_plane[1], bx, by, 0x0040u, 0x8001u, 0x8201u, 0x8401u);
     }
     ng_w16(VRAM_MOD, 1u);
-
-    if (s_hud_on) {
-        int mask = 0;
-        uint16_t d1 = 0;
-        for (int step = 0; step < 256; step++) {
-            uint16_t nxt = ng_r16(QUEUE_BASE + (uint32_t)d1 + 2u);
-            if (nxt == 0x0014u || nxt == 0u || nxt >= 0x0C60u) break;
-            d1 = nxt;
-            uint16_t prio = ng_r16(QUEUE_BASE + (uint32_t)d1 + 0u);
-            uint32_t a3   = ng_r32(QUEUE_BASE + (uint32_t)d1 + 10u);
-            int bit = 0;
-            int dx = wide_hud_sprite_shift(prio, a3, &bit);
-            if (dx != 0) {
-                int16_t sx = (int16_t)ng_r16(QUEUE_BASE + (uint32_t)d1 + 6u);
-                ng_w16(QUEUE_BASE + (uint32_t)d1 + 6u, (uint16_t)(int16_t)(sx + dx));
-                mask |= bit;
-            }
-        }
-        s_hud_mask = mask;
-    }
 
     if (s_log && !s_logged_wide) {
         s_logged_wide = 1;
@@ -228,10 +237,22 @@ int widescreen_hud_mask(void) {
     return (s_on && s_hud_on && widescreen_scene_wide()) ? s_hud_mask : 0;
 }
 
+int widescreen_fielding_map_active(void) {
+    return (ng_r8(DRAW_FLAGS) & 0x40u) != 0 &&
+           s_plane[1].ptr == 0x068C40u &&
+           s_plane[1].w == 224u &&
+           s_plane[1].h == 144u;
+}
+
+int widescreen_diamond_on_screen(void) {
+    return s_diamond_queued;
+}
+
 void widescreen_init(void) {
     memset(s_plane, 0, sizeof(s_plane));
     s_logged_wide = 0;
     s_hud_mask = 0;
+    s_diamond_queued = 0;
     if (!ng_add_code_hook(HOOK_MAP_A, hook_map_a, NULL))
         fprintf(stderr, "[wide] cannot hook $%X\n", (unsigned)HOOK_MAP_A);
     if (!ng_add_code_hook(HOOK_MAP_B, hook_map_b, NULL))

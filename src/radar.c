@@ -14,6 +14,7 @@
 #define LAND_Y     0x10006Au
 #define LOOSE      0x10009Au   /* bit 7: batted ball down */
 #define VIEW_FLAGS 0x1000A2u   /* bit 6: overhead fielding view */
+#define HUD_FLAGS  0x1000ACu   /* bit 7 score, 6 count, 5 pitcher, 4 batter, 2 base diamond */
 #define BALL_KIND  0x1000BEu   /* 1 batted, 2 thrown, 4 pitched */
 #define CAM_X      0x104252u
 #define CAM_Y      0x104256u
@@ -42,6 +43,9 @@ void radar_snapshot(radar_state_t *out) {
     if (!valid_ptr(task)) return;
     if (!(ng_r8(VIEW_FLAGS) & 0x40u)) return;
     if (!(ng_r8(DRAW_FLAGS) & 0x20u)) return;
+    if ((ng_r8(HUD_FLAGS) & 0x74u) != 0x04u) return; /* diamond ON, batting HUD OFF */
+    if (!widescreen_fielding_map_active()) return;   /* Plane B must be 0x068C40 overhead stadium */
+    if (!widescreen_diamond_on_screen()) return;     /* 0x04B34A must be queued this frame */
 
     uint32_t ball = ng_r32(BALL);
     if (!valid_ptr(ball)) return;
